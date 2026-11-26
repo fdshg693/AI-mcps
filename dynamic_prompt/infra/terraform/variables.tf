@@ -36,3 +36,9 @@ variable "allowed_emails" {
   type        = string
   default     = ""
 }
+
+variable "mcp_admin_token" {
+  description = "管理 REST の Bearer（MCP_ADMIN_TOKEN）。openssl rand -hex 32 相当。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}

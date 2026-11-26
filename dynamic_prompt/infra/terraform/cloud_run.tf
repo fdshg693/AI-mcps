@@ -74,6 +74,15 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "CONFIG_TTL_SECONDS"
         value = "60"
       }
+      # DATA_BACKEND は付けない。未設定の既定 sqlite のまま Firestore を参照しない。
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+      env {
+        name  = "MCP_ADMIN_TOKEN"
+        value = var.mcp_admin_token
+      }
 
       volume_mounts {
         name       = "dp-data"
