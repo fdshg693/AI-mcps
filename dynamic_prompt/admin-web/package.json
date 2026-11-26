@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --import tsx --test src/lib/allowlist.test.ts"
+    "test": "node --import tsx --test src/lib/allowlist.test.ts src/lib/firestore-guard.test.ts src/lib/firestore.integration.test.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",
