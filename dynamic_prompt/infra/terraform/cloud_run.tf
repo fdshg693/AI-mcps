@@ -9,6 +9,8 @@ resource "google_cloud_run_v2_service" "app" {
   launch_stage = "GA"
 
   template {
+    service_account = google_service_account.app.email
+
     scaling {
       min_instance_count = 0
       max_instance_count = 1 # SQLite 使用時は単一インスタンスに制限
@@ -83,5 +85,7 @@ resource "google_cloud_run_v2_service" "app" {
   depends_on = [
     google_project_service.apis,
     google_artifact_registry_repository.repo,
+    google_project_iam_member.app_datastore_user,
+    google_storage_bucket_iam_member.app_object_user,
   ]
 }
