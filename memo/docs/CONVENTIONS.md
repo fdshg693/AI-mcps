@@ -13,8 +13,6 @@ Concrete rules:
 - **Prefer the framework's built-in mechanism over a custom one.** If FastMCP already provides a feature (visibility, context injection, tags, middleware hooks), use it instead of reimplementing it at a lower layer. Reach for middleware only for genuinely cross-cutting concerns (e.g. the audit log in `logging_middleware.py`), not for per-tool or per-session behavior the framework already models.
 - **Link the doc page in comments/docstrings** when the behavior is non-obvious, so the next editor can re-check it (see `server/mcp/admin_tools.py`, which cites the Visibility page).
 
-Reference notes for FastMCP itself (how-to summaries, links) live in [../../../memo/fastmcp/](../../../memo/fastmcp/) (e.g. `basic.md`). Extend those when you learn a new pattern.
-
 ## Layering & responsibility
 
 Keep the one-way layer direction described in [FOLDER_STRUCTURE.md](./FOLDER_STRUCTURE.md): `server/{mcp,web}` → `service/*` → `repository/*` → `infra/*`. Don't make a repository call the network or read request context; don't put authorization in `service`. Split files by domain and layer rather than growing one module.
@@ -25,4 +23,4 @@ Read configuration env-first with a `mcps/memo/.env` fallback (`python-dotenv`'s
 
 ## Documentation split
 
-`.claude/rules/memo-*.md` (mcps submodule root) and `claude/*` (this package) are AI-facing and **English**; `README.md` / `TOOLS.md` / `USECASE.md` are human-facing and **Japanese**. Keep implementation/investigation detail out of the Japanese files and startup/overview material out of the English ones. When you add a topic here, link it from the relevant `.claude/rules/memo-*.md` file (see [memo-server](../../.claude/rules/memo-server.md) for the doc map) — there is no per-package `CLAUDE.md` entry point anymore.
+`docs/*` (this package) is the long-form design and is **English**. Each folder's `AGENTS.md` is a short map of that folder (Japanese) plus the invariants that apply there; it points here instead of copying these docs. `README.md` / `TOOLS.md` / `USECASE.md` are human-facing and **Japanese**. Keep implementation/investigation detail out of the Japanese human-facing files and startup/overview material out of `docs/*`. When you add a topic here, link it from the `AGENTS.md` of the folder it applies to (package map: [../AGENTS.md](../AGENTS.md)). Each folder's `CLAUDE.md` is only `@./AGENTS.md`.
