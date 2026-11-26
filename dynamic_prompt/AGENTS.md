@@ -16,6 +16,7 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/te
 ## 直下
 
 - `src/dynamic_prompt/` — サーバー本体。ツール登録、設定、クイズ UI、リポジトリ
+- `admin-web/` — Next.js の管理画面（ローカル）。手順は [admin-web/README.md](admin-web/README.md)
 - `docs/` — アーキテクチャ・スキーマ・インフラ（英語）
 - `infra/` — Docker / Cloud Build / Terraform
 - `plans/` — 管理 Web と Firestore 移行のフェーズ計画（設計履歴。アンブレラの `plans/` とは別）
@@ -24,3 +25,7 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/te
 - `NEXT.md` — 未着手の改善メモ
 - `pyproject.toml` — パッケージ定義。実行はアンブレラのルートで `uv run --package dynamic_prompt dynamic_prompt`
 - `.env.example` — 環境変数の見本。実体の `.env` は gitignore
+
+## 管理 Web（ローカル）
+
+本番の Cloud Run は触らない。Firestore はエミュレータ（`127.0.0.1:8085`）に向ける。MCP は `TRANSPORT=http`、`DATA_BACKEND=firestore`、`MCP_ADMIN_TOKEN` 付きで起動し、`admin-web/` で `pnpm dev` する。トークンと許可メールは `admin-web/.env` に置く。詳細は [admin-web/README.md](admin-web/README.md)。
