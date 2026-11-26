@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # `admin-web/` — 管理画面
 
-手順は [README.md](README.md)。本番の Cloud Run には出さない。
+手順は [README.md](README.md)。本番の Cloud Run は [docs/INFRA.md](../docs/INFRA.md) の `dynamic-prompt-admin`。
 
 - `src/auth.ts` / `src/proxy.ts` — Google サインインと、`login`・`api/auth` 以外の保護
 - `src/lib/firestore.ts` — 語彙。複合クエリは投げない。更新は `status` と `context` だけ

@@ -17,10 +17,13 @@ from urllib.parse import urlparse
 
 
 class ConfigSource(Protocol):
-    """YAML 設定ファイルを取得するソースの最小インターフェース。"""
+    """YAML 設定ファイルを取得・保存するソースの最小インターフェース。"""
 
     def read_text(self, relative_path: str) -> str:
         """`relative_path` (例 "user_config.yaml") のテキストを返す。"""
+
+    def write_text(self, relative_path: str, text: str) -> None:
+        """`relative_path` に UTF-8 のテキストを書く。キー規則は `read_text` と同じ。"""
 
     def list_yaml(self, subdir: str) -> list[str]:
         """`subdir` (例 "languages") 配下の YAML ファイルの相対パスを返す。
@@ -40,6 +43,11 @@ class LocalConfigSource:
 
     def read_text(self, relative_path: str) -> str:
         return (self.base_dir / relative_path).read_text(encoding="utf-8")
+
+    def write_text(self, relative_path: str, text: str) -> None:
+        path = self.base_dir / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     def list_yaml(self, subdir: str) -> list[str]:
         d = self.base_dir / subdir
@@ -84,6 +92,11 @@ class GCSConfigSource:
         bucket = self._ensure_client()
         blob = bucket.blob(self._key(relative_path))
         return blob.download_as_text(encoding="utf-8")
+
+    def write_text(self, relative_path: str, text: str) -> None:
+        bucket = self._ensure_client()
+        blob = bucket.blob(self._key(relative_path))
+        blob.upload_from_string(text, content_type="application/yaml")
 
     def list_yaml(self, subdir: str) -> list[str]:
         bucket = self._ensure_client()

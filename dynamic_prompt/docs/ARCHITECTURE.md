@@ -4,24 +4,25 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 
 ## Module structure
 
-| Module                              | Responsibility                                                                                                                                     |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `models.py`                         | Dataclasses (`Language`, `UserConfig`, `AppConfig`, `Instruction`) — all `frozen=True`                                                             |
-| `config_source.py`                  | `ConfigSource` abstraction (`LocalConfigSource` / `GCSConfigSource`) + factory, switched by `PROMPTS_URI`                                          |
-| `config.py`                         | YAML loading, path constants, TTL-cached `ConfigStore` (`config_store` singleton). Checks TTL on every access and auto-refreshes                   |
-| `session.py`                        | `_Session` class + singleton — holds the current target language                                                                                   |
-| `tools.py`                          | Variable resolvers, template rendering, vocab/quiz/story tools, and the 13 `@mcp.tool` functions. DB access via `get_repo()`                       |
-| `main.py`                           | `mcp` FastMCP instance + entry point (`main()`), transport switch (`TRANSPORT` env), `/health`, OAuth (HTTP mode), starts quiz server (stdio only) |
-| `quiz_server.py`                    | Starlette + uvicorn quiz web server (SSE, REST, word-save API). Runs in a daemon thread                                                            |
-| `static/quiz.html` / `.css` / `.js` | Quiz UI (SSE connect, answer submit, word save)                                                                                                    |
-| `validate.py`                       | YAML configuration consistency checker                                                                                                             |
+| Module                              | Responsibility                                                                                                                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `models.py`                         | Dataclasses (`Language`, `UserConfig`, `AppConfig`, `Instruction`) — all `frozen=True`                                                                                                                                         |
+| `config_source.py`                  | `ConfigSource` abstraction (`LocalConfigSource` / `GCSConfigSource`) + factory, switched by `PROMPTS_URI`                                                                                                                      |
+| `config.py`                         | YAML loading, path constants, TTL-cached `ConfigStore` (`config_store` singleton). Checks TTL on every access and auto-refreshes                                                                                               |
+| `session.py`                        | `_Session` class + singleton — holds the current target language                                                                                                                                                               |
+| `tools.py`                          | Variable resolvers, template rendering, vocab/quiz/story tools, and the 13 `@mcp.tool` functions. DB access via `get_repo()`                                                                                                   |
+| `main.py`                           | `mcp` FastMCP instance + entry point (`main()`), transport switch (`TRANSPORT` env), `/health`, OAuth (HTTP mode), starts quiz server (stdio only). HTTP mode mounts admin routes from `admin_api.py` before the MCP catch-all |
+| `admin_api.py`                      | `GET /admin/api/health` and `POST /admin/api/reload-config`. Registered only when `MCP_ADMIN_TOKEN` is set                                                                                                                     |
+| `quiz_server.py`                    | Starlette + uvicorn quiz web server (SSE, REST, word-save API). Runs in a daemon thread                                                                                                                                        |
+| `static/quiz.html` / `.css` / `.js` | Quiz UI (SSE connect, answer submit, word save)                                                                                                                                                                                |
+| `validate.py`                       | YAML configuration consistency checker                                                                                                                                                                                         |
 
 `main.py` creates the `mcp` instance; `tools.py` imports it via side-effect import to register tools. `init_db()` runs at module level so DB init happens on every startup path.
 
 ## Transport modes
 
 - **stdio** (default, Claude Desktop): `main()` starts the quiz web server on a daemon thread (port pool 8765–8767).
-- **HTTP** (`TRANSPORT=http`): `mcp.http_app(path="/mcp")` is combined with the quiz UI routes into one Starlette app under uvicorn. `combined_lifespan` initializes both the MCP session manager and the quiz `asyncio.Queue`. Single port serves `/` (quiz UI), `/mcp`, `/health`, `/events` (SSE), `/api/*`, `/static/`.
+- **HTTP** (`TRANSPORT=http`): `mcp.http_app(path="/mcp")` is combined with the quiz UI routes into one Starlette app under uvicorn. `combined_lifespan` initializes both the MCP session manager and the quiz `asyncio.Queue`. Single port serves `/` (quiz UI), `/mcp`, `/health`, `/events` (SSE), `/api/*`, `/static/`. When `MCP_ADMIN_TOKEN` is set, `/admin/api/health` and `/admin/api/reload-config` are registered before `Mount("/")`. Unset token: those routes are absent and startup logs a warning.
 
 **OAuth (HTTP only)**: set via `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` → FastMCP `GoogleProvider` protects `/mcp` (not `/health` or the quiz UI). `SERVICE_URL` sets the OAuth `base_url` (default `http://localhost:8080`). Unset envs = no auth (local dev).
 
@@ -61,7 +62,11 @@ Behavior is driven by YAML under `src/dynamic_prompt/prompts/` (or GCS, see belo
 | `/abs/path`          | `LocalConfigSource` reads that path                            |
 | `gs://bucket/prefix` | `GCSConfigSource` (google-cloud-storage SDK) reads that prefix |
 
-Cloud Run sets `PROMPTS_URI=gs://${project_id}-dp-data/prompts`; upload via `just upload-prompts` (`gsutil rsync`). `validate.py` is local-YAML-only, for pre-upload checks.
+`write_text(relative_path, text)` uses the same key as `read_text`. Local writes UTF-8 and creates parent directories. GCS uploads with `Content-Type: application/yaml`.
+
+**Admin reload**: `POST /admin/api/reload-config` with `Authorization: Bearer <MCP_ADMIN_TOKEN>` calls `config_store.reload()` and returns 202. A failed reload returns 500 with the error text. A missing or mismatched bearer returns 401. `X-User-Email` is logged when present and is not an authorization check. `GET /admin/api/health` returns 200 under the same bearer. Comparison uses `hmac.compare_digest`.
+
+Cloud Run sets `PROMPTS_URI=gs://${project_id}-dp-data/prompts`; upload via `task cloud:prompts:upload` (`gsutil rsync`, from the package root). `validate.py` is local-YAML-only, for pre-upload checks.
 
 **TTL cache**: `ConfigStore` checks TTL on every access and reloads in the background when expired (`CONFIG_TTL_SECONDS`, default 60s, `<=0` disables auto-refresh). A failed reload keeps serving the stale cache rather than crashing.
 

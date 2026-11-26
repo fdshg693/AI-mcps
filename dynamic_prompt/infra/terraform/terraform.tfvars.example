@@ -4,3 +4,12 @@ google_client_secret = "your-google-client-secret"
 service_url          = "https://your-service-url"
 allowed_emails       = "user1@example.com,user2@example.com"
 mcp_admin_token      = "replace-with-openssl-rand-hex-32"
+
+# 管理 Web（dynamic-prompt-admin）。秘密に実値を書かない。
+# admin_service_url は https://dynamic-prompt-admin-<PROJECT_NUMBER>.asia-northeast1.run.app
+# OAuth のリダイレクトは {admin_service_url}/api/auth/callback/google
+admin_image                = "asia-northeast1-docker.pkg.dev/your-gcp-project-id/dynamic-prompt/admin:latest"
+nextauth_secret            = "replace-with-openssl-rand-hex-32"
+admin_google_client_id     = "your-admin-google-client-id"
+admin_google_client_secret = "your-admin-google-client-secret"
+admin_service_url          = "https://dynamic-prompt-admin-PROJECT_NUMBER.asia-northeast1.run.app"

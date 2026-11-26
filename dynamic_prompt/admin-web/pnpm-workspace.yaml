@@ -1,4 +1,5 @@
+# pnpm 11 はここに無い依存のビルドスクリプトを未承認として install を失敗させる。
 allowBuilds:
-  "@firebase/util": true
   esbuild: true
+  "@firebase/util": true
   protobufjs: true

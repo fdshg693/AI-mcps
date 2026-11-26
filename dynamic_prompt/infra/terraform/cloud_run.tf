@@ -13,7 +13,7 @@ resource "google_cloud_run_v2_service" "app" {
 
     scaling {
       min_instance_count = 0
-      max_instance_count = 1 # SQLite 使用時は単一インスタンスに制限
+      max_instance_count = 1 # FASTMCP_HOME (/data/.fastmcp) は GCS マウント上の単一書き込み
     }
 
     volumes {
@@ -43,10 +43,6 @@ resource "google_cloud_run_v2_service" "app" {
         value = "http"
       }
       env {
-        name  = "DB_PATH"
-        value = "/data/vocab.db"
-      }
-      env {
         name  = "GOOGLE_CLIENT_ID"
         value = var.google_client_id
       }
@@ -74,7 +70,10 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "CONFIG_TTL_SECONDS"
         value = "60"
       }
-      # DATA_BACKEND は付けない。未設定の既定 sqlite のまま Firestore を参照しない。
+      env {
+        name  = "DATA_BACKEND"
+        value = "firestore"
+      }
       env {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = var.project_id

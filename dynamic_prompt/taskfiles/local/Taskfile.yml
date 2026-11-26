@@ -1,0 +1,10 @@
+version: "3"
+
+includes:
+  mcp:
+    taskfile: ./mcp.yml
+    vars:
+      REPO_ROOT: "{{.REPO_ROOT}}"
+      CONTAINER: "{{.CONTAINER}}"
+  firestore:
+    taskfile: ./firestore.yml

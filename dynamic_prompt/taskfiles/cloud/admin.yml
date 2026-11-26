@@ -1,0 +1,57 @@
+version: "3"
+
+set: [errexit, pipefail]
+
+tasks:
+  build:
+    <<: &pkg
+      dir: "{{.ROOT_DIR}}"
+    desc: 管理 Web のイメージを Cloud Build でビルドして Artifact Registry へ push する
+    preconditions:
+      - sh: test -n "{{.PROJECT_ID}}"
+        msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
+    cmds:
+      - |
+        gcloud builds submit \
+          --project="{{.PROJECT_ID}}" \
+          --config "{{.ROOT_DIR}}/infra/cloudbuild-admin-web.yaml" \
+          --substitutions=_IMAGE="{{.ADMIN_IMAGE}}" \
+          "{{.REPO_ROOT}}"
+
+  deploy:
+    <<: *pkg
+    desc: 管理 Web のイメージを push してから terraform apply する。先に cloud:terraform:plan で差分を見る
+    cmds:
+      - task: build
+      - task: :terraform:apply
+
+  url:
+    <<: *pkg
+    desc: 管理 Web の URL を表示する
+    cmds:
+      - terraform -chdir=infra/terraform output -raw admin_service_url
+
+  check:
+    <<: *pkg
+    desc: 管理 Web の未認証疎通を確認する（login 200、画面はログインへ、API は 401）
+    cmds:
+      - |
+        url=$(terraform -chdir=infra/terraform output -raw admin_service_url)
+        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/login")
+        test "$code" = "200"
+        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/dashboard")
+        test "$code" = "302" || test "$code" = "303" || test "$code" = "307" || test "$code" = "308"
+        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/api/vocab/1")
+        test "$code" = "401"
+
+  open:
+    <<: *pkg
+    desc: 管理 Web のログイン画面をブラウザで開く
+    cmds:
+      - |
+        url=$(terraform -chdir=infra/terraform output -raw admin_service_url)
+        case "{{OS}}" in
+          windows) cmd /c start "" "$url/login" ;;
+          darwin) open "$url/login" ;;
+          *) xdg-open "$url/login" ;;
+        esac

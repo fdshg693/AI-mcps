@@ -127,8 +127,11 @@ def main():
             async with mcp_app.lifespan(app):
                 yield
 
-        # 統合アプリ: クイズルート (個別) + MCP アプリ (Mount)
-        # Route は先にマッチされ、Mount("/") はフォールバックとして /mcp, /health 等を処理
+        # 統合アプリ: クイズルート (個別) + 管理 API + MCP アプリ (Mount)
+        # Route は先にマッチされ、Mount("/") はフォールバックとして /mcp, /health 等を処理。
+        # 管理ルートは Mount より前。トークン未設定なら build_admin_routes() は空。
+        from dynamic_prompt.admin_api import build_admin_routes
+
         combined = Starlette(
             routes=[
                 Route("/", homepage),
@@ -136,6 +139,7 @@ def main():
                 Route("/api/pending", pending_quiz),
                 Route("/api/submit", submit_answers, methods=["POST"]),
                 Route("/api/save_words", save_words, methods=["POST"]),
+                *build_admin_routes(),
                 Mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static"),
                 Mount("/", app=mcp_app),  # /mcp, /health 等をサブアプリに委譲
             ],
