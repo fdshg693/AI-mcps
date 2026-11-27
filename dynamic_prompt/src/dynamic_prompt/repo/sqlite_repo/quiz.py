@@ -170,6 +170,15 @@ def get_pending_quiz() -> dict | None:
     return _session_payload(row, questions)
 
 
+def get_session_slug(session_id: int) -> str | None:
+    """セッションのスラッグ。無ければ None。"""
+    with _connect_db() as db:
+        row = db.execute("SELECT slug FROM quiz_sessions WHERE id = ?", (session_id,)).fetchone()
+    if not row or not row["slug"]:
+        return None
+    return row["slug"]
+
+
 def get_quiz_by_slug(slug: str) -> dict | None:
     """スラッグでセッションを 1 件返す。無ければ None。形は ``get_pending_quiz`` と同じ。"""
     if not slug:
@@ -331,6 +340,9 @@ class SqliteQuizRepo:
 
     def get_by_slug(self, slug: str) -> dict | None:
         return get_quiz_by_slug(slug)
+
+    def session_slug(self, session_id: int) -> str | None:
+        return get_session_slug(session_id)
 
     def backfill_missing_slugs(self) -> int:
         # 既存行への埋め戻しは schema のマイグレーション 004 が行う。

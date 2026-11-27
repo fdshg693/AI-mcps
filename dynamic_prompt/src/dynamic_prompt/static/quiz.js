@@ -124,11 +124,18 @@ document.getElementById("quiz-form").addEventListener("submit", async (e) => {
   submitted = true;
   document.getElementById("submit-btn").disabled = true;
 
+  const slug = quizSlugFromLocation();
+  const submitUrl = slug
+    ? "/api/quizzes/" + encodeURIComponent(slug) + "/submit"
+    : "/api/submit";
+  const payload = slug ? { answers } : { session_id: currentQuiz.session_id, answers };
+
   try {
-    const resp = await fetch("/api/submit", {
+    const resp = await fetch(submitUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: currentQuiz.session_id, answers }),
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
     });
     const result = await resp.json();
     showResults(result);
@@ -255,11 +262,56 @@ async function loadSlugQuiz(slug) {
   }
 }
 
-async function init() {
+function showPasswordGate() {
+  const panel = document.getElementById("gate-panel");
+  panel.hidden = false;
+  document.getElementById("waiting").style.display = "none";
+  document.getElementById("gate-k").value = new URLSearchParams(window.location.search).get("k") || "";
+  setStatus("waiting", "Password required");
+}
+
+document.getElementById("gate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
   const slug = quizSlugFromLocation();
+  const error = document.getElementById("gate-error");
+  error.textContent = "";
+  const resp = await fetch("/api/quizzes/" + encodeURIComponent(slug) + "/unlock", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({
+      password: document.getElementById("gate-password").value,
+      k: document.getElementById("gate-k").value,
+    }),
+  });
+  if (resp.ok) {
+    const next = new URL(resp.url, window.location.origin);
+    window.location.replace(next.pathname);
+    return;
+  }
+  if (resp.status === 429) {
+    error.textContent = "Too many attempts. Try again later.";
+  } else if (resp.status === 401) {
+    error.textContent = "Incorrect password.";
+  } else {
+    error.textContent = "Could not open this quiz.";
+  }
+});
+
+async function init() {
+  const gate = document.body.dataset.gate || "open";
+  const slug = quizSlugFromLocation();
+  if (gate === "password") {
+    showPasswordGate();
+    return;
+  }
   if (slug) {
     // スラッグ画面は DB の 1 件だけ。/events と /api/pending には繋がない。
     await loadSlugQuiz(slug);
+    return;
+  }
+  if (gate === "idle") {
+    setStatus("waiting", "Waiting for quiz...");
     return;
   }
 

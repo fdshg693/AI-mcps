@@ -6,6 +6,7 @@
 
 import secrets
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
 
@@ -60,6 +61,10 @@ class QuizRepo(Protocol):
         """スラッグでセッションを 1 件返す。形は ``get_pending`` と同じ。無ければ None。"""
         ...
 
+    def session_slug(self, session_id: int) -> str | None:
+        """セッションのスラッグ。無ければ None。"""
+        ...
+
     def backfill_missing_slugs(self) -> int:
         """スラッグの無いセッションへスラッグを埋める。書いた件数を返す。
 
@@ -93,6 +98,78 @@ class TopicRepo(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class GateCredential:
+    """クイズ入口の資格情報。平文のパスワードは持たない。
+
+    未設定は ``generation == 0`` かつ ``password_hash is None``。
+    失効は ``generation >= 1`` かつ ``password_hash is None``。
+    """
+
+    password_hash: str | None
+    generation: int
+    updated_at: str | None
+    failure_count: int
+    locked_until: str | None
+
+
+@dataclass(frozen=True)
+class TempKey:
+    """一時キー。``key_hash`` だけを保存し、生値は持たない。"""
+
+    id: int
+    key_hash: str
+    slug: str
+    session_id: int
+    expires_at: str
+    revoked_at: str | None
+
+
+@runtime_checkable
+class QuizAccessRepo(Protocol):
+    """資格情報・一時キー・失敗回数。時刻は UTC の ``YYYY-MM-DD HH:MM:SS``。"""
+
+    def get_credential(self) -> GateCredential:
+        """無ければ未設定（世代 0、ハッシュなし、失敗 0）を返す。"""
+        ...
+
+    def set_password_hash(self, password_hash: str, now: str) -> GateCredential:
+        """ハッシュを書き、世代を 1 進め、失敗回数とロックを消す。"""
+        ...
+
+    def revoke_password(self, now: str) -> GateCredential:
+        """ハッシュを消し、世代を 1 進める。失敗回数とロックも消す。"""
+        ...
+
+    def record_failure(self, lock_for: Callable[[int], str | None]) -> GateCredential:
+        """失敗回数をトランザクションで 1 増やし、新しい回数からロック期限を書く。"""
+        ...
+
+    def clear_failures(self) -> GateCredential:
+        """失敗回数とロック期限を消す。世代とハッシュは変えない。"""
+        ...
+
+    def add_temp_key(
+        self,
+        *,
+        key_hash: str,
+        slug: str,
+        session_id: int,
+        expires_at: str,
+        created_at: str,
+    ) -> TempKey:
+        """一時キーのハッシュを 1 件足す。"""
+        ...
+
+    def keys_for_slug(self, slug: str) -> list[TempKey]:
+        """スラッグの一時キーを返す。期限切れと失効済みも含む。"""
+        ...
+
+    def revoke_keys_for_slug(self, slug: str, now: str) -> int:
+        """そのスラッグの未失効キーをすべて止め、止めた件数を返す。"""
+        ...
+
+
 @dataclass
 class RepoBundle:
     """バックエンド非依存のリポジトリ束。"""
@@ -100,3 +177,4 @@ class RepoBundle:
     vocab: VocabRepo
     quiz: QuizRepo
     topic: TopicRepo
+    gate: QuizAccessRepo

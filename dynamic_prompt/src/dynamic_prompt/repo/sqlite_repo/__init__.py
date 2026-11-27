@@ -17,6 +17,7 @@ from pathlib import Path
 
 from dynamic_prompt.repo.base import RepoBundle
 from dynamic_prompt.repo.sqlite_repo import connection
+from dynamic_prompt.repo.sqlite_repo.gate import SqliteQuizAccessRepo
 from dynamic_prompt.repo.sqlite_repo.connection import DB_PATH, _connect_db
 from dynamic_prompt.repo.sqlite_repo.quiz import (
     SqliteQuizRepo,
@@ -94,4 +95,5 @@ def build_sqlite_repo(db_path: Path | None = None) -> RepoBundle:
         vocab=SqliteVocabRepo(),
         quiz=SqliteQuizRepo(),
         topic=SqliteTopicRepo(),
+        gate=SqliteQuizAccessRepo(),
     )

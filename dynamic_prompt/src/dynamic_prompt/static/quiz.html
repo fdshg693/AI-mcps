@@ -6,7 +6,7 @@
   <title>Quiz</title>
   <link rel="stylesheet" href="/static/quiz.css">
 </head>
-<body>
+<body data-gate="open">
   <div class="container">
     <header>
       <h1 id="page-title">Quiz</h1>
@@ -15,6 +15,17 @@
         <span id="status-text">Connecting...</span>
       </div>
     </header>
+
+    <div id="gate-panel" hidden>
+      <form id="gate-form">
+        <p class="gate-lead">Enter the quiz password.</p>
+        <input type="hidden" id="gate-k">
+        <label for="gate-password">Password</label>
+        <input id="gate-password" type="password" autocomplete="current-password" required>
+        <button type="submit" class="btn btn-primary">Open</button>
+        <p id="gate-error" class="gate-error"></p>
+      </form>
+    </div>
 
     <div id="waiting">
       <p>Waiting for a new quiz...</p>

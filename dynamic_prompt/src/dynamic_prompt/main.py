@@ -124,6 +124,9 @@ def main():
         # Route は先にマッチされ、Mount("/") はフォールバックとして /mcp, /health 等を処理。
         # 管理ルートは Mount より前。トークン未設定なら build_admin_routes() は空。
         from dynamic_prompt.admin_api import build_admin_routes
+        from dynamic_prompt.quiz_gate import warn_if_cookie_secret_missing
+
+        warn_if_cookie_secret_missing()
 
         combined = Starlette(
             routes=[

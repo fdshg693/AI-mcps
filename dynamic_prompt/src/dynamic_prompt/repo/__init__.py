@@ -7,9 +7,16 @@
 
 import os
 
-from dynamic_prompt.repo.base import QuizRepo, RepoBundle, TopicRepo, VocabRepo
+from dynamic_prompt.repo.base import (
+    QuizAccessRepo,
+    QuizRepo,
+    RepoBundle,
+    TopicRepo,
+    VocabRepo,
+)
 
 __all__ = [
+    "QuizAccessRepo",
     "QuizRepo",
     "RepoBundle",
     "TopicRepo",
@@ -32,6 +39,7 @@ def build_firestore_repo(project: str | None = None) -> RepoBundle:
     from google.cloud import firestore
 
     from dynamic_prompt.repo.firestore_repo import (
+        FirestoreQuizAccessRepo,
         FirestoreQuizRepo,
         FirestoreTopicRepo,
         FirestoreVocabRepo,
@@ -44,6 +52,7 @@ def build_firestore_repo(project: str | None = None) -> RepoBundle:
         vocab=FirestoreVocabRepo(client),
         quiz=FirestoreQuizRepo(client),
         topic=FirestoreTopicRepo(client),
+        gate=FirestoreQuizAccessRepo(client),
     )
 
 

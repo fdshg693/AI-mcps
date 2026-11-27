@@ -82,6 +82,10 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "MCP_ADMIN_TOKEN"
         value = var.mcp_admin_token
       }
+      env {
+        name  = "QUIZ_COOKIE_SECRET"
+        value = var.quiz_cookie_secret
+      }
 
       volume_mounts {
         name       = "dp-data"

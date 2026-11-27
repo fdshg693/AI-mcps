@@ -30,4 +30,4 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/te
 
 ローカルは Firestore エミュレータ（`127.0.0.1:8085`）に向ける。MCP は `TRANSPORT=http`、`DATA_BACKEND=firestore`、`MCP_ADMIN_TOKEN` 付きで起動し、`admin-web/` で `pnpm dev` する。トークンと許可メールは `admin-web/.env` に置く。詳細は [admin-web/README.md](admin-web/README.md)。本番の Cloud Run サービス `dynamic-prompt-admin` は [docs/INFRA.md](docs/INFRA.md)。
 
-管理 Web と Firestore 移行のプランはアンブレラの [plans/dynamic-prompt-admin-firestore](../plans/dynamic-prompt-admin-firestore/00-overview.md)。複数クイズと入口の認証は [plans/dynamic-prompt-quiz-access](../plans/dynamic-prompt-quiz-access/00-overview.md)。どちらもこのパッケージ直下には置かない。
+管理 Web と Firestore 移行のプランはアンブレラの [plans/dynamic-prompt-admin-firestore](../plans/dynamic-prompt-admin-firestore/00-overview.md)。複数クイズと入口の認証は [plans/dynamic-prompt-quiz-access](../plans/dynamic-prompt-quiz-access/00-overview.md)。公開 HTTP でパスワードが設定済みのあいだ、問題文は `quiz_gate.py` が一時キーとクッキーで守る。どちらもこのパッケージ直下には置かない。

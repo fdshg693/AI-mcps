@@ -43,6 +43,12 @@ variable "mcp_admin_token" {
   sensitive   = true
 }
 
+variable "quiz_cookie_secret" {
+  description = "クイズ入口クッキーの署名鍵（QUIZ_COOKIE_SECRET）。openssl rand -hex 32 相当。デフォルトなし。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}
+
 variable "admin_image" {
   description = "管理 Web のイメージ（Artifact Registry の dynamic-prompt/admin）。秘密ではないが、プロジェクト ID を含むのでデフォルトは置かない"
   type        = string

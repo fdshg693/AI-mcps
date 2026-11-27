@@ -15,10 +15,26 @@ from pathlib import Path
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from dynamic_prompt.quiz_gate import (
+    COOKIE_NAME,
+    COOKIE_TTL,
+    TEMP_KEY_PARAM,
+    access_mode,
+    clear_failures,
+    cookie_matches,
+    cookie_secret,
+    is_locked,
+    matching_live_key,
+    record_password_failure,
+    seal_cookie,
+    slug_has_live_key,
+    utcnow,
+    verify_password,
+)
 from dynamic_prompt.repo import get_repo
 
 logger = logging.getLogger(__name__)
@@ -62,13 +78,65 @@ async def _event_generator(request: Request):
 # ---------------------------------------------------------------------------
 
 
+def _render_page(mode: str) -> str:
+    """``open`` / ``password`` / ``shell`` / ``idle``。問題 JSON は埋め込まない。"""
+    content = (_STATIC_DIR / "quiz.html").read_text(encoding="utf-8")
+    return content.replace('data-gate="open"', f'data-gate="{mode}"', 1)
+
+
+def _is_https(request: Request) -> bool:
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip().lower() == "https"
+    return request.url.scheme == "https"
+
+
+def _slug_data_allowed(request: Request, slug: str) -> bool:
+    """ゲート中は、この世代のクッキーとそのスラッグの生きている一時キーが要る。"""
+    mode = access_mode()
+    if mode == "open":
+        return True
+    if mode != "gated":
+        return False
+    now = utcnow()
+    cred = get_repo().gate.get_credential()
+    if not cookie_matches(request.cookies.get(COOKIE_NAME), cred, now):
+        return False
+    return slug_has_live_key(slug, now)
+
+
 async def homepage(_request: Request) -> HTMLResponse:
-    html_path = _STATIC_DIR / "quiz.html"
-    content = html_path.read_text(encoding="utf-8")
-    return HTMLResponse(content)
+    mode = "open" if access_mode() == "open" else "idle"
+    return HTMLResponse(_render_page(mode))
+
+
+async def quiz_page(request: Request) -> HTMLResponse:
+    slug = request.path_params["slug"]
+    mode = access_mode()
+    if mode == "open":
+        return HTMLResponse(_render_page("open"))
+    if mode != "gated":
+        return HTMLResponse("Not found", status_code=404)
+    now = utcnow()
+    raw_key = request.query_params.get(TEMP_KEY_PARAM, "")
+    quiz = get_repo().quiz.get_by_slug(slug)
+    if raw_key:
+        if quiz and matching_live_key(slug, raw_key, now):
+            return HTMLResponse(_render_page("password"))
+        return HTMLResponse("Not found", status_code=404)
+    cred = get_repo().gate.get_credential()
+    if (
+        quiz
+        and cookie_matches(request.cookies.get(COOKIE_NAME), cred, now)
+        and slug_has_live_key(slug, now)
+    ):
+        return HTMLResponse(_render_page("shell"))
+    return HTMLResponse("Not found", status_code=404)
 
 
 async def sse_endpoint(request: Request):
+    if access_mode() != "open":
+        return JSONResponse({}, status_code=404)
     from sse_starlette.sse import EventSourceResponse
 
     return EventSourceResponse(_event_generator(request))
@@ -96,6 +164,8 @@ def browser_submit_view(result: dict) -> dict:
 
 
 async def pending_quiz(_request: Request) -> JSONResponse:
+    if access_mode() != "open":
+        return JSONResponse({})
     data = get_repo().quiz.get_pending()
     if not data:
         return JSONResponse({})
@@ -103,13 +173,66 @@ async def pending_quiz(_request: Request) -> JSONResponse:
 
 
 async def quiz_by_slug(request: Request) -> JSONResponse:
-    data = get_repo().quiz.get_by_slug(request.path_params["slug"])
+    slug = request.path_params["slug"]
+    if not _slug_data_allowed(request, slug):
+        return JSONResponse({}, status_code=404)
+    data = get_repo().quiz.get_by_slug(slug)
     if not data:
         return JSONResponse({}, status_code=404)
     return JSONResponse(browser_quiz_view(data))
 
 
+async def unlock_quiz(request: Request) -> HTMLResponse | JSONResponse | RedirectResponse:
+    """一時キーが一致するときだけパスワードを照合する。成功するとクッキーを出してクエリを外す。"""
+    if access_mode() != "gated":
+        return JSONResponse({}, status_code=404)
+    slug = request.path_params["slug"]
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = None
+    if not isinstance(body, dict):
+        return JSONResponse({}, status_code=404)
+    password = body.get("password") if isinstance(body.get("password"), str) else ""
+    raw_key = body.get("k") if isinstance(body.get("k"), str) else ""
+    now = utcnow()
+    quiz = get_repo().quiz.get_by_slug(slug)
+    if not quiz or not matching_live_key(slug, raw_key, now):
+        return JSONResponse({}, status_code=404)
+    cred = get_repo().gate.get_credential()
+    if is_locked(cred, now):
+        return JSONResponse(
+            {"error": "locked", "locked_until": cred.locked_until},
+            status_code=429,
+        )
+    if not verify_password(password, cred.password_hash):
+        updated = record_password_failure(now)
+        if is_locked(updated, now):
+            return JSONResponse(
+                {"error": "locked", "locked_until": updated.locked_until},
+                status_code=429,
+            )
+        return JSONResponse({"error": "invalid_password"}, status_code=401)
+    clear_failures()
+    secret = cookie_secret()
+    expires_at = now + COOKIE_TTL
+    token = seal_cookie(cred.generation, expires_at, secret)
+    response = RedirectResponse(url=f"/q/{slug}", status_code=303)
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=int(COOKIE_TTL.total_seconds()),
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
 async def submit_answers(request: Request) -> JSONResponse:
+    if access_mode() != "open":
+        return JSONResponse({}, status_code=404)
     body = await request.json()
     session_id = body["session_id"]
     answers = body["answers"]
@@ -117,7 +240,27 @@ async def submit_answers(request: Request) -> JSONResponse:
     return JSONResponse(browser_submit_view(result))
 
 
+async def submit_by_slug(request: Request) -> JSONResponse:
+    slug = request.path_params["slug"]
+    if not _slug_data_allowed(request, slug):
+        return JSONResponse({}, status_code=404)
+    data = get_repo().quiz.get_by_slug(slug)
+    if not data:
+        return JSONResponse({}, status_code=404)
+    body = await request.json()
+    result = get_repo().quiz.submit_answers(data["session_id"], body["answers"])
+    return JSONResponse(browser_submit_view(result))
+
+
 async def save_words(request: Request) -> JSONResponse:
+    mode = access_mode()
+    if mode == "closed":
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    if mode == "gated":
+        now = utcnow()
+        cred = get_repo().gate.get_credential()
+        if not cookie_matches(request.cookies.get(COOKIE_NAME), cred, now):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
     body = await request.json()
     lang = body.get("lang", "").strip()
     words_raw = body.get("words", "").strip()
@@ -145,9 +288,11 @@ def quiz_routes() -> list[Route]:
     """stdio と HTTP で共有するクイズルート。``Mount("/")`` より前に置く。"""
     return [
         Route("/", homepage),
-        Route("/q/{slug}", homepage),
+        Route("/q/{slug}", quiz_page),
         Route("/events", sse_endpoint),
         Route("/api/pending", pending_quiz),
+        Route("/api/quizzes/{slug}/unlock", unlock_quiz, methods=["POST"]),
+        Route("/api/quizzes/{slug}/submit", submit_by_slug, methods=["POST"]),
         Route("/api/quizzes/{slug}", quiz_by_slug),
         Route("/api/submit", submit_answers, methods=["POST"]),
         Route("/api/save_words", save_words, methods=["POST"]),

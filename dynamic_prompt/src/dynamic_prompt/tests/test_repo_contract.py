@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from dynamic_prompt.repo import get_repo, init_repo
+from dynamic_prompt.repo import init_repo
 
 _BACKENDS = ["sqlite"]
 if os.environ.get("FIRESTORE_EMULATOR_HOST"):
@@ -31,9 +31,10 @@ def _clear_firestore() -> None:
     from dynamic_prompt.repo import firestore_repo as fr
 
     client = build_firestore_repo().vocab._client
-    for coll_name in (fr._WORDS, fr._TOPICS, fr._COUNTERS):
+    for coll_name in (fr._WORDS, fr._TOPICS, fr._COUNTERS, fr._TEMP_KEYS):
         for doc in client.collection(coll_name).list_documents():
             doc.delete()
+    client.collection(fr._GATE).document(fr._GATE_DOC).delete()
     for doc in client.collection(fr._SESSIONS).list_documents():
         for sub in doc.collections():
             for q in sub.list_documents():
@@ -50,7 +51,14 @@ def repo(request):
 
         bundle = init_repo("sqlite")
         with conn_mod._connect_db() as db:
-            for table in ("quiz_questions", "quiz_sessions", "unknown_words", "story_topics"):
+            for table in (
+                "quiz_questions",
+                "quiz_sessions",
+                "unknown_words",
+                "story_topics",
+                "quiz_temp_keys",
+                "quiz_gate_credential",
+            ):
                 db.execute(f"DELETE FROM {table}")
     else:
         _clear_firestore()
@@ -298,3 +306,87 @@ class TestTopic:
 
     def test_empty(self, repo):
         assert repo.topic.list_recent("en") == []
+
+
+# ---------------------------------------------------------------------------
+# Quiz gate (credential, temporary keys, failure count)
+# ---------------------------------------------------------------------------
+
+
+class TestQuizAccess:
+    def test_unset_set_and_revoke_advance_generation(self, repo):
+        initial = repo.gate.get_credential()
+        assert initial.generation == 0
+        assert initial.password_hash is None
+        assert initial.failure_count == 0
+
+        active = repo.gate.set_password_hash("hash-1", "2026-01-01 00:00:00")
+        assert active.generation == 1
+        assert active.password_hash == "hash-1"
+        assert active.updated_at == "2026-01-01 00:00:00"
+        assert active.failure_count == 0
+
+        updated = repo.gate.set_password_hash("hash-2", "2026-01-02 00:00:00")
+        assert updated.generation == 2
+        assert updated.password_hash == "hash-2"
+
+        revoked = repo.gate.revoke_password("2026-01-03 00:00:00")
+        assert revoked.generation == 3
+        assert revoked.password_hash is None
+        assert repo.gate.get_credential().generation == 3
+
+    def test_failure_count_is_reread_with_lock(self, repo):
+        repo.gate.set_password_hash("hash-1", "2026-01-01 00:00:00")
+
+        def lock_for(count: int) -> str | None:
+            if count >= 2:
+                return "2026-01-01 00:05:00"
+            return None
+
+        first = repo.gate.record_failure(lock_for)
+        assert first.failure_count == 1
+        assert first.locked_until is None
+        assert first.password_hash == "hash-1"
+        assert first.generation == 1
+
+        second = repo.gate.record_failure(lock_for)
+        assert second.failure_count == 2
+        assert second.locked_until == "2026-01-01 00:05:00"
+        # 次の読みは別接続（SQLite）または別 get（Firestore）で同じ値を見る。
+        reread = repo.gate.get_credential()
+        assert reread.failure_count == 2
+        assert reread.locked_until == "2026-01-01 00:05:00"
+
+        cleared = repo.gate.clear_failures()
+        assert cleared.failure_count == 0
+        assert cleared.locked_until is None
+        assert cleared.generation == 1
+        assert cleared.password_hash == "hash-1"
+
+    def test_temp_key_stores_hash_and_revoke_stops_slug(self, repo):
+        kept = repo.gate.add_temp_key(
+            key_hash="hash-kept",
+            slug="slug-a",
+            session_id=1,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        repo.gate.add_temp_key(
+            key_hash="hash-other",
+            slug="slug-b",
+            session_id=2,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        assert kept.id != 0
+        assert kept.revoked_at is None
+        hashes = {key.key_hash for key in repo.gate.keys_for_slug("slug-a")}
+        assert hashes == {"hash-kept"}
+
+        stopped = repo.gate.revoke_keys_for_slug("slug-a", "2026-01-01 01:00:00")
+        assert stopped == 1
+        revoked = repo.gate.keys_for_slug("slug-a")[0]
+        assert revoked.revoked_at == "2026-01-01 01:00:00"
+        assert repo.gate.revoke_keys_for_slug("slug-a", "2026-01-01 02:00:00") == 0
+        other = repo.gate.keys_for_slug("slug-b")[0]
+        assert other.revoked_at is None

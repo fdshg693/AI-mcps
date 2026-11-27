@@ -39,7 +39,15 @@ init_repo("sqlite")
 # Fixtures
 # ---------------------------------------------------------------------------
 
-_TABLES = ("quiz_questions", "quiz_sessions", "unknown_words", "story_topics", "schema_version")
+_TABLES = (
+    "quiz_questions",
+    "quiz_sessions",
+    "unknown_words",
+    "story_topics",
+    "schema_version",
+    "quiz_temp_keys",
+    "quiz_gate_credential",
+)
 
 
 @pytest.fixture(autouse=True)

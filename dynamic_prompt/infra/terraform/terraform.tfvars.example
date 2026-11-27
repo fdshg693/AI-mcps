@@ -4,6 +4,7 @@ google_client_secret = "your-google-client-secret"
 service_url          = "https://your-service-url"
 allowed_emails       = "user1@example.com,user2@example.com"
 mcp_admin_token      = "replace-with-openssl-rand-hex-32"
+quiz_cookie_secret   = "replace-with-openssl-rand-hex-32"
 
 # 管理 Web（dynamic-prompt-admin）。秘密に実値を書かない。
 # admin_service_url は https://dynamic-prompt-admin-<PROJECT_NUMBER>.asia-northeast1.run.app

@@ -8,6 +8,7 @@ from dataclasses import asdict
 from dynamic_prompt.config import config_store
 from dynamic_prompt.main import mcp
 from dynamic_prompt.models import Language
+from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.base import new_quiz_slug
@@ -219,14 +220,17 @@ def _shuffle_choices(questions: list[dict]) -> list[dict]:
     return shuffled
 
 
-def _quiz_page_url(slug: str) -> str:
-    """公開 URL。HTTP は ``SERVICE_URL``、stdio は起動中ポートの localhost。"""
+def _quiz_origin() -> str:
+    """HTTP は ``SERVICE_URL``、stdio は起動中ポートの localhost。"""
     if os.environ.get("TRANSPORT") == "http":
-        base = os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
-    else:
-        port = get_active_port() or config_store.app_config.quiz_server_port
-        base = f"http://127.0.0.1:{port}"
-    return f"{base}/q/{slug}"
+        return os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
+    port = get_active_port() or config_store.app_config.quiz_server_port
+    return f"http://127.0.0.1:{port}"
+
+
+def _quiz_page_url(slug: str, session_id: int) -> str:
+    """ゲート中だけ一時キーを付ける。パスワードは含めない。"""
+    return gated_quiz_url(_quiz_origin(), slug, session_id)
 
 
 @mcp.tool
@@ -269,23 +273,29 @@ def send_quiz(title: str, questions: str) -> str:
     items = _shuffle_choices(items)
     slug = new_quiz_slug()
     session_id = get_repo().quiz.create_session(lang, title, items, slug=slug)
-
-    push_quiz(
-        browser_quiz_view(
-            {
-                "session_id": session_id,
-                "title": title,
-                "lang": lang,
-                "slug": slug,
-                "questions": items,
-            }
+    mode = access_mode()
+    if mode == "open":
+        push_quiz(
+            browser_quiz_view(
+                {
+                    "session_id": session_id,
+                    "title": title,
+                    "lang": lang,
+                    "slug": slug,
+                    "questions": items,
+                }
+            )
         )
-    )
 
+    closed = (
+        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
+        if mode == "closed"
+        else ""
+    )
     return (
         f"Quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"URL: {_quiz_page_url(slug)}"
+        f"URL: {_quiz_page_url(slug, session_id)}{closed}"
     )
 
 
@@ -380,26 +390,52 @@ def send_free_quiz(title: str, questions: str) -> str:
     ]
     slug = new_quiz_slug()
     session_id = get_repo().quiz.create_session(lang, title, db_items, slug=slug)
-
-    push_quiz(
-        browser_quiz_view(
-            {
-                "session_id": session_id,
-                "title": title,
-                "lang": lang,
-                "slug": slug,
-                "questions": [{"question": q["question"], "question_type": "free"} for q in items],
-            }
+    mode = access_mode()
+    if mode == "open":
+        push_quiz(
+            browser_quiz_view(
+                {
+                    "session_id": session_id,
+                    "title": title,
+                    "lang": lang,
+                    "slug": slug,
+                    "questions": [
+                        {"question": q["question"], "question_type": "free"} for q in items
+                    ],
+                }
+            )
         )
-    )
 
+    closed = (
+        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
+        if mode == "closed"
+        else ""
+    )
     return (
         f"Free-answer quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"URL: {_quiz_page_url(slug)}\n"
+        f"URL: {_quiz_page_url(slug, session_id)}{closed}\n"
         f"After the user submits, call get_unscored_quizzes() to retrieve the answers, "
         f"then score_free_answers() to record your grading."
     )
+
+
+@mcp.tool
+def reissue_quiz_link(session_id: int) -> str:
+    """
+    Issue a fresh link for an existing quiz session without copying its questions.
+    Use this when the previous link expired. When the public quiz gate is active,
+    the URL includes a new temporary key. The password is never included.
+    A revoked gate does not return a URL.
+
+    session_id : The session id returned by send_quiz or send_free_quiz.
+    """
+    slug = get_repo().quiz.session_slug(session_id)
+    if not slug:
+        return f"No quiz session {session_id}."
+    if access_mode() == "closed":
+        return "Quiz gate is revoked. Set a password before issuing a new link."
+    return f"URL: {_quiz_page_url(slug, session_id)}"
 
 
 @mcp.tool

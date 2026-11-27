@@ -90,7 +90,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 - Vocabulary, quizzes, and story topics are in Firestore (`DATA_BACKEND=firestore`). The GCS bucket stays mounted at `/data` for FastMCP home and prompt YAML. The pre-switch SQLite snapshot is under `_backup/`, and the former live `vocab.db` (plus `-wal` / `-shm` if present) is under `_archived/`. Keep the archive for at least a week
 - Runtime identity: service account `dynamic-prompt` (`google_service_account.app`), not the default Compute Engine SA. It has `roles/datastore.user` on the project and `roles/storage.objectUser` on the data bucket (GCS volume and prompt YAML)
 - Firestore: one Native database named `(default)` in `region`, with delete protection. Composite indexes are not created
-- `GOOGLE_CLOUD_PROJECT` is `project_id`. `MCP_ADMIN_TOKEN` comes from `mcp_admin_token` in `terraform.tfvars` (not committed). Admin routes answer only when that token is set in the running image
+- `GOOGLE_CLOUD_PROJECT` is `project_id`. `MCP_ADMIN_TOKEN` comes from `mcp_admin_token` in `terraform.tfvars` (not committed). Admin routes answer only when that token is set in the running image. `QUIZ_COOKIE_SECRET` comes from `quiz_cookie_secret` the same way (no default). Generate it with `openssl rand -hex 32` before the first apply that should be able to sign quiz cookies. The value is not in prompt YAML. If a quiz password is set and this secret is missing, the process logs that quiz data will not be served.
 - Health check: `GET /health`. Admin check: `GET /admin/api/health` with `Authorization: Bearer <MCP_ADMIN_TOKEN>`
 
 ## First deployment to a new project
@@ -119,6 +119,8 @@ If the Cloud Run service is created but its first revision fails, Terraform mark
 ## Admin web
 
 Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/admin:latest` (`task cloud:admin:build`). The container listens on 8080. Build-time env in the Dockerfile is a dummy set so `next build` can load `src/auth.ts`. Runtime values come only from Cloud Run. Do not set `FIRESTORE_EMULATOR_HOST` in production.
+
+`task cloud:admin:build` reads `service_url`, `mcp_endpoint`, `admin_service_url`, and `image_repo` from the local Terraform state and passes them as image build args. The dashboard shows those four values. They are empty until the state has outputs, and they stay at the values from the last admin image build. Rebuild after a URL change. Secrets stay in Cloud Run env, not in the image.
 
 `task cloud:admin:deploy` builds that image and runs `cloud:terraform:apply`. Before apply, run `task cloud:terraform:plan` and confirm the diff is the admin service, its service account, and `iam_admin.tf`. The MCP service stays as it is (`max_instance_count = 1` is unchanged).
 
@@ -160,7 +162,7 @@ FastMCP `GoogleProvider` (OAuth 2.1), protecting only `/mcp` (`/health` and the 
 
 ## Notes
 
-- `terraform.tfvars` and `terraform.tfstate*` must stay gitignored. `mcp_admin_token`, `nextauth_secret`, and `admin_google_client_secret` live only in `terraform.tfvars`.
+- `terraform.tfvars` and `terraform.tfstate*` must stay gitignored. `mcp_admin_token`, `quiz_cookie_secret`, `nextauth_secret`, and `admin_google_client_secret` live only in `terraform.tfvars`. Locally the same cookie secret goes in `mcps/dynamic_prompt/.env` (gitignored); `.env.example` has the name only.
 - `max_instance_count = 1` on the MCP Cloud Run service must not change while `FASTMCP_HOME` is on the shared GCS mount. The admin service cap is 5.
 - The GCS bucket has `prevent_destroy` — survives `terraform destroy`.
 - The Firestore `(default)` database has delete protection and `prevent_destroy`. Do not destroy the database to roll back. To return to SQLite, copy `gs://<bucket>/_archived/vocab.db-<date>` (and `-wal` / `-shm` if they were archived) back to `gs://<bucket>/vocab.db`, remove `DATA_BACKEND`, set `DB_PATH=/data/vocab.db`, and apply. Writes that landed in Firestore after the switch are not copied back. Dropping `MCP_ADMIN_TOKEN` is a separate env change; the database stays either way.

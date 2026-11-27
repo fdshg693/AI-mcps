@@ -84,11 +84,41 @@ def _migration_004(db: sqlite3.Connection) -> None:
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_sessions_slug ON quiz_sessions(slug)")
 
 
+def _migration_005(db: sqlite3.Connection) -> None:
+    """クイズ入口の資格情報（1行）と一時キー。平文は置かない。"""
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS quiz_gate_credential (
+            id             INTEGER PRIMARY KEY CHECK (id = 1),
+            password_hash  TEXT,
+            generation     INTEGER NOT NULL DEFAULT 0,
+            updated_at     TEXT,
+            failure_count  INTEGER NOT NULL DEFAULT 0,
+            locked_until   TEXT
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS quiz_temp_keys (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            key_hash    TEXT NOT NULL,
+            slug        TEXT NOT NULL,
+            session_id  INTEGER NOT NULL,
+            expires_at  TEXT NOT NULL,
+            revoked_at  TEXT,
+            created_at  TEXT NOT NULL
+        )
+    """)
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_temp_keys_hash ON quiz_temp_keys(key_hash)"
+    )
+    db.execute("CREATE INDEX IF NOT EXISTS idx_quiz_temp_keys_slug ON quiz_temp_keys(slug)")
+
+
 _MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "Add status and reviewed_at to unknown_words", _migration_001),
     (2, "Add story_topics table", _migration_002),
     (3, "Add free-answer quiz support", _migration_003),
     (4, "Add quiz_sessions.slug and backfill", _migration_004),
+    (5, "Add quiz gate credential and temporary keys", _migration_005),
 ]
 
 
