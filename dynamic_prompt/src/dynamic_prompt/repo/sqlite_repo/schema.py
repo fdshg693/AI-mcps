@@ -9,6 +9,7 @@
 import sqlite3
 from collections.abc import Callable
 
+from dynamic_prompt.repo.base import new_quiz_slug
 from dynamic_prompt.repo.sqlite_repo import connection
 
 
@@ -68,10 +69,26 @@ def _migration_003(db: sqlite3.Connection) -> None:
             db.execute("ALTER TABLE quiz_sessions ADD COLUMN scored_at TEXT DEFAULT NULL")
 
 
+def _migration_004(db: sqlite3.Connection) -> None:
+    """quiz_sessions に推測不能な slug を足し、既存行へ埋める。"""
+    if not _table_exists(db, "quiz_sessions"):
+        return
+    if not _column_exists(db, "quiz_sessions", "slug"):
+        db.execute("ALTER TABLE quiz_sessions ADD COLUMN slug TEXT")
+    rows = db.execute("SELECT id FROM quiz_sessions WHERE slug IS NULL OR slug = ''").fetchall()
+    for row in rows:
+        db.execute(
+            "UPDATE quiz_sessions SET slug = ? WHERE id = ?",
+            (new_quiz_slug(), row[0]),
+        )
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_sessions_slug ON quiz_sessions(slug)")
+
+
 _MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "Add status and reviewed_at to unknown_words", _migration_001),
     (2, "Add story_topics table", _migration_002),
     (3, "Add free-answer quiz support", _migration_003),
+    (4, "Add quiz_sessions.slug and backfill", _migration_004),
 ]
 
 
@@ -127,7 +144,8 @@ def init_db() -> None:
                 title        TEXT NOT NULL DEFAULT '',
                 created_at   TEXT NOT NULL DEFAULT (datetime('now')),
                 submitted_at TEXT DEFAULT NULL,
-                scored_at    TEXT DEFAULT NULL
+                scored_at    TEXT DEFAULT NULL,
+                slug         TEXT
             )
         """)
         db.execute("""

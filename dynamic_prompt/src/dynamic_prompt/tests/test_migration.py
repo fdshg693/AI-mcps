@@ -226,3 +226,27 @@ class TestMigration003:
         assert _column_exists(db, "quiz_questions", "question_type") is True
         assert _column_exists(db, "quiz_sessions", "scored_at") is True
         db.close()
+
+
+class TestMigration004:
+    def test_backfills_slug_on_existing_sessions(self):
+        db = _fresh_db()
+        db.execute(
+            "CREATE TABLE unknown_words ("
+            "id INTEGER, lang TEXT, word TEXT, "
+            "status TEXT DEFAULT 'unlearned', reviewed_at TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE quiz_sessions ("
+            "id INTEGER PRIMARY KEY, lang TEXT, title TEXT, "
+            "created_at TEXT, submitted_at TEXT)"
+        )
+        db.execute("INSERT INTO quiz_sessions (id, lang, title) VALUES (1, 'en', 'Old')")
+        db.execute("INSERT INTO quiz_sessions (id, lang, title) VALUES (2, 'fr', 'Older')")
+        _migrate(db)
+        rows = db.execute("SELECT id, slug FROM quiz_sessions ORDER BY id").fetchall()
+        slugs = [row[1] for row in rows]
+        assert all(slugs)
+        assert len(set(slugs)) == 2
+        assert _column_exists(db, "quiz_sessions", "slug") is True
+        db.close()

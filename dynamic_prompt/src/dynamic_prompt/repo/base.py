@@ -4,8 +4,14 @@
 シグネチャは既存 SQLite 実装 (``sqlite_repo.py`) の戻り値形式に合わせてある。
 """
 
+import secrets
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
+
+
+def new_quiz_slug() -> str:
+    """URL-safe な 128bit 乱数。セッション ID とは別の公開 URL 用スラッグ。"""
+    return secrets.token_urlsafe(16)
 
 
 @runtime_checkable
@@ -33,8 +39,13 @@ class VocabRepo(Protocol):
 class QuizRepo(Protocol):
     """クイズセッション・問題・採点へのアクセス。"""
 
-    def create_session(self, lang: str, title: str, questions: list[dict]) -> int:
-        """クイズセッション (MC / free 混在可) を保存し、セッションIDを返す。"""
+    def create_session(
+        self, lang: str, title: str, questions: list[dict], slug: str | None = None
+    ) -> int:
+        """クイズセッション (MC / free 混在可) を保存し、セッションIDを返す。
+
+        ``slug`` を省略すると URL-safe な 128bit 乱数を付ける。
+        """
         ...
 
     def submit_answers(self, session_id: int, answers: list) -> dict:
@@ -43,6 +54,17 @@ class QuizRepo(Protocol):
 
     def get_pending(self) -> dict | None:
         """未回答の最新クイズを返す。なければ None。"""
+        ...
+
+    def get_by_slug(self, slug: str) -> dict | None:
+        """スラッグでセッションを 1 件返す。形は ``get_pending`` と同じ。無ければ None。"""
+        ...
+
+    def backfill_missing_slugs(self) -> int:
+        """スラッグの無いセッションへスラッグを埋める。書いた件数を返す。
+
+        SQLite はマイグレーションが担当するので 0。Firestore は初期化時に呼ぶ。
+        """
         ...
 
     def get_recent_results(self, lang: str, limit: int = 5) -> list[dict]:

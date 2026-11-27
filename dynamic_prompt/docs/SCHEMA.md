@@ -27,7 +27,9 @@ WAL journaling (`vocab.db`). `DB_PATH` overridable via env (default `src/dynamic
 
 **`unknown_words`**: `id` PK, `lang`, `word` (lowercase, UNIQUE with lang), `context`, `status` (`unlearned`/`wrong`/`memory_test`, default `unlearned`), `reviewed_at`, `created_at`.
 
-**`quiz_sessions`**: `id` PK, `lang`, `title`, `created_at`, `submitted_at` (NULL = pending), `scored_at` (NULL = unscored free-answer or MC-only).
+**`quiz_sessions`**: `id` PK, `lang`, `title`, `slug`, `created_at`, `submitted_at` (NULL = pending), `scored_at` (NULL = unscored free-answer or MC-only).
+
+`slug` is a URL-safe 128-bit random (`secrets.token_urlsafe(16)`), separate from the integer `id`. SQLite migration 4 adds the column, backfills existing rows, and creates unique index `idx_quiz_sessions_slug`. Firestore stores the same field on `quiz_sessions/{session_id}` — the document id stays `str(session_id)`. Lookup is a single-field equality on `slug` (automatic index, no composite index). On Firestore init, documents missing `slug` are updated in place. `migrate_to_firestore.py` is unchanged; a re-run overwrites documents, and the next process start fills any slug that is still missing.
 
 **`quiz_questions`**: `id` PK, `session_id` FK, `question_index` (UNIQUE with session_id), `question_text`, `choices` (JSON array, `'[]'` for free), `correct_index` (0 for free), `user_answer`, `is_correct`, `question_type` (`mc`/`free`), `model_answer`, `user_answer_text`.
 

@@ -172,6 +172,61 @@ class TestQuizMc:
         assert qs[0]["is_correct"] is True
         assert qs[1]["is_correct"] is False
 
+    def test_get_by_slug_does_not_mix_sessions(self, repo):
+        sid_a = repo.quiz.create_session(
+            "en",
+            "Alpha",
+            [{"question": "QA", "choices": ["A", "B"], "correct_index": 0}],
+            slug="slug-alpha",
+        )
+        sid_b = repo.quiz.create_session(
+            "en",
+            "Beta",
+            [{"question": "QB", "choices": ["X", "Y"], "correct_index": 1}],
+            slug="slug-beta",
+        )
+        got_a = repo.quiz.get_by_slug("slug-alpha")
+        got_b = repo.quiz.get_by_slug("slug-beta")
+        assert got_a["session_id"] == sid_a
+        assert got_a["title"] == "Alpha"
+        assert got_a["slug"] == "slug-alpha"
+        assert got_a["questions"][0]["question"] == "QA"
+        assert got_b["session_id"] == sid_b
+        assert got_b["questions"][0]["question"] == "QB"
+        assert got_a["questions"][0]["question"] != got_b["questions"][0]["question"]
+        assert repo.quiz.get_by_slug("missing-slug") is None
+
+    def test_create_assigns_slug_when_omitted(self, repo):
+        sid = self._make(repo, title="Auto")
+        pending = repo.quiz.get_pending()
+        assert pending["session_id"] == sid
+        assert pending["slug"]
+        assert repo.quiz.get_by_slug(pending["slug"])["session_id"] == sid
+
+    def test_backfill_missing_slug(self, repo):
+        from dynamic_prompt.repo.firestore_repo import FirestoreQuizRepo
+
+        if not isinstance(repo.quiz, FirestoreQuizRepo):
+            assert repo.quiz.backfill_missing_slugs() == 0
+            return
+        from dynamic_prompt.repo import firestore_repo as fr
+
+        repo.quiz._client.collection(fr._SESSIONS).document("4242").set(
+            {
+                "id": 4242,
+                "lang": "en",
+                "title": "Legacy",
+                "submitted_at": None,
+                "scored_at": None,
+            }
+        )
+        assert repo.quiz.backfill_missing_slugs() == 1
+        assert repo.quiz.backfill_missing_slugs() == 0
+        slug = repo.quiz._client.collection(fr._SESSIONS).document("4242").get().to_dict()["slug"]
+        got = repo.quiz.get_by_slug(slug)
+        assert got["session_id"] == 4242
+        assert got["title"] == "Legacy"
+
 
 # ---------------------------------------------------------------------------
 # Quiz (free-answer)

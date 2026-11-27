@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 
 from google.cloud import firestore
 
+from dynamic_prompt.repo.base import new_quiz_slug
 from dynamic_prompt.repo.sqlite_repo.vocab import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
@@ -225,8 +226,13 @@ class FirestoreQuizRepo:
         )
         return [s.to_dict() for s in snaps]
 
-    def create_session(self, lang: str, title: str, questions: list[dict]) -> int:
-        """クイズセッション (MC / free 混在可) を保存し、セッションIDを返す。"""
+    def create_session(
+        self, lang: str, title: str, questions: list[dict], slug: str | None = None
+    ) -> int:
+        """クイズセッション (MC / free 混在可) を保存し、セッションIDを返す。
+
+        文書 ID は ``str(session_id)`` のまま。``slug`` は別フィールド。
+        """
         session_id = _next_id(self._client, _SESSIONS)
         session_ref = self._session_ref(session_id)
         batch = self._client.batch()
@@ -236,6 +242,7 @@ class FirestoreQuizRepo:
                 "id": session_id,
                 "lang": lang,
                 "title": title,
+                "slug": slug or new_quiz_slug(),
                 "created_at": firestore.SERVER_TIMESTAMP,
                 "submitted_at": None,
                 "scored_at": None,
@@ -341,19 +348,8 @@ class FirestoreQuizRepo:
             "details": details,
         }
 
-    def get_pending(self) -> dict | None:
-        """未回答の最新クイズを返す。なければ None。"""
-        query = self._client.collection(_SESSIONS).where(
-            filter=firestore.FieldFilter("submitted_at", "==", None)
-        )
-        pending = [s.to_dict() for s in query.stream()]
-        if not pending:
-            return None
-        # created_at 降順で最新を選ぶ (None は最古扱い)。
-        pending.sort(key=lambda d: (d.get("created_at") is not None, d.get("created_at")))
-        latest = pending[-1]
-        sid = latest["id"]
-
+    def _session_payload(self, session: dict) -> dict:
+        sid = session["id"]
         result_questions = []
         for q in self._questions(sid):
             qtype = q.get("question_type") or "mc"
@@ -370,10 +366,51 @@ class FirestoreQuizRepo:
                 )
         return {
             "session_id": sid,
-            "lang": latest["lang"],
-            "title": latest["title"],
+            "lang": session["lang"],
+            "title": session["title"],
+            "slug": session.get("slug") or "",
             "questions": result_questions,
         }
+
+    def get_pending(self) -> dict | None:
+        """未回答の最新クイズを返す。なければ None。"""
+        query = self._client.collection(_SESSIONS).where(
+            filter=firestore.FieldFilter("submitted_at", "==", None)
+        )
+        pending = [s.to_dict() for s in query.stream()]
+        if not pending:
+            return None
+        # created_at 降順で最新を選ぶ (None は最古扱い)。
+        pending.sort(key=lambda d: (d.get("created_at") is not None, d.get("created_at")))
+        return self._session_payload(pending[-1])
+
+    def get_by_slug(self, slug: str) -> dict | None:
+        """スラッグの単一フィールド等価で 1 件返す。文書 ID は整数のまま。"""
+        if not slug:
+            return None
+        snaps = list(
+            self._client.collection(_SESSIONS)
+            .where(filter=firestore.FieldFilter("slug", "==", slug))
+            .limit(1)
+            .stream()
+        )
+        if not snaps:
+            return None
+        data = snaps[0].to_dict()
+        if not data:
+            return None
+        return self._session_payload(data)
+
+    def backfill_missing_slugs(self) -> int:
+        """スラッグの無いセッション文書へだけスラッグを書く。"""
+        written = 0
+        for snap in self._client.collection(_SESSIONS).stream():
+            data = snap.to_dict() or {}
+            if data.get("slug"):
+                continue
+            snap.reference.update({"slug": new_quiz_slug()})
+            written += 1
+        return written
 
     def get_recent_results(self, lang: str, limit: int = 5) -> list[dict]:
         """直近の完了済みクイズ結果を返す。"""

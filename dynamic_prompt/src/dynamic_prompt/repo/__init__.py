@@ -66,6 +66,9 @@ def init_repo(backend: str | None = None) -> RepoBundle:
         raise ValueError(f"unknown backend: {backend}")
 
     _repo.vocab.init()  # マイグレーション / 接続確認等
+    if backend == "firestore":
+        # 移行スクリプトは既存文書を上書きするため触らない。欠けているスラッグだけ埋める。
+        _repo.quiz.backfill_missing_slugs()
     return _repo
 
 
