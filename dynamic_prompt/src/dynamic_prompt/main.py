@@ -68,8 +68,7 @@ def main():
         from starlette.staticfiles import StaticFiles
 
         # クイズルートは quiz_server.quiz_routes() と共有する（片側だけ足すと 404 になる）。
-        from dynamic_prompt.quiz_server import _STATIC_DIR, quiz_routes
-        import dynamic_prompt.quiz_server as qs
+        from dynamic_prompt.quiz_server import _STATIC_DIR, bind_quiz_loop, quiz_routes
 
         # OAuth 認証: 環境変数が設定されていれば GoogleProvider を有効化
         google_client_id = os.environ.get("GOOGLE_CLIENT_ID")
@@ -111,9 +110,8 @@ def main():
         # 重要: mcp_app.lifespan を親アプリに渡さないと MCP が動作しない
         @asynccontextmanager
         async def combined_lifespan(app):
-            # クイズキューを ASGI イベントループで初期化
-            qs._quiz_queue = asyncio.Queue()
-            qs._server_loop = asyncio.get_running_loop()
+            # クイズキューを ASGI イベントループで初期化。待受ポートは stdio だけが書く。
+            bind_quiz_loop(asyncio.get_running_loop())
             # MCP セッションマネージャーの lifespan を呼び出す
             async with mcp_app.lifespan(app):
                 yield
