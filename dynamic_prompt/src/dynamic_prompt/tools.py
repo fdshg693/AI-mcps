@@ -8,8 +8,9 @@ from dataclasses import asdict
 from dynamic_prompt.config import config_store
 from dynamic_prompt.main import mcp
 from dynamic_prompt.models import Language
-from dynamic_prompt.quiz_server import get_active_port, push_quiz
+from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
+from dynamic_prompt.repo.base import new_quiz_slug
 from dynamic_prompt.repo.sqlite_repo import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
@@ -218,6 +219,16 @@ def _shuffle_choices(questions: list[dict]) -> list[dict]:
     return shuffled
 
 
+def _quiz_page_url(slug: str) -> str:
+    """公開 URL。HTTP は ``SERVICE_URL``、stdio は起動中ポートの localhost。"""
+    if os.environ.get("TRANSPORT") == "http":
+        base = os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
+    else:
+        port = get_active_port() or config_store.app_config.quiz_server_port
+        base = f"http://127.0.0.1:{port}"
+    return f"{base}/q/{slug}"
+
+
 @mcp.tool
 def send_quiz(title: str, questions: str) -> str:
     """
@@ -256,26 +267,25 @@ def send_quiz(title: str, questions: str) -> str:
             return f"Question {i} correct_index out of range."
 
     items = _shuffle_choices(items)
+    slug = new_quiz_slug()
+    session_id = get_repo().quiz.create_session(lang, title, items, slug=slug)
 
-    session_id = get_repo().quiz.create_session(lang, title, items)
+    push_quiz(
+        browser_quiz_view(
+            {
+                "session_id": session_id,
+                "title": title,
+                "lang": lang,
+                "slug": slug,
+                "questions": items,
+            }
+        )
+    )
 
-    quiz_data = {
-        "session_id": session_id,
-        "title": title,
-        "lang": lang,
-        "questions": items,
-    }
-    push_quiz(quiz_data)
-
-    if os.environ.get("TRANSPORT") == "http":
-        url_info = "Quiz UI is available at the service root URL."
-    else:
-        port = get_active_port() or config_store.app_config.quiz_server_port
-        url_info = f"URL: http://127.0.0.1:{port}"
     return (
         f"Quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"{url_info}"
+        f"URL: {_quiz_page_url(slug)}"
     )
 
 
@@ -368,25 +378,25 @@ def send_free_quiz(title: str, questions: str) -> str:
         }
         for q in items
     ]
-    session_id = get_repo().quiz.create_session(lang, title, db_items)
+    slug = new_quiz_slug()
+    session_id = get_repo().quiz.create_session(lang, title, db_items, slug=slug)
 
-    quiz_data = {
-        "session_id": session_id,
-        "title": title,
-        "lang": lang,
-        "questions": [{"question": q["question"], "question_type": "free"} for q in items],
-    }
-    push_quiz(quiz_data)
+    push_quiz(
+        browser_quiz_view(
+            {
+                "session_id": session_id,
+                "title": title,
+                "lang": lang,
+                "slug": slug,
+                "questions": [{"question": q["question"], "question_type": "free"} for q in items],
+            }
+        )
+    )
 
-    if os.environ.get("TRANSPORT") == "http":
-        url_info = "Quiz UI is available at the service root URL."
-    else:
-        port = get_active_port() or config_store.app_config.quiz_server_port
-        url_info = f"URL: http://127.0.0.1:{port}"
     return (
         f"Free-answer quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"{url_info}\n"
+        f"URL: {_quiz_page_url(slug)}\n"
         f"After the user submits, call get_unscored_quizzes() to retrieve the answers, "
         f"then score_free_answers() to record your grading."
     )

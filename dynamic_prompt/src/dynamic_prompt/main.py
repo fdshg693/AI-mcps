@@ -66,18 +66,11 @@ def main():
 
         import uvicorn
         from starlette.applications import Starlette
-        from starlette.routing import Mount, Route
+        from starlette.routing import Mount
         from starlette.staticfiles import StaticFiles
 
-        # クイズルートハンドラと静的ファイルディレクトリを import
-        from dynamic_prompt.quiz_server import (
-            homepage,
-            sse_endpoint,
-            pending_quiz,
-            submit_answers,
-            save_words,
-            _STATIC_DIR,
-        )
+        # クイズルートは quiz_server.quiz_routes() と共有する（片側だけ足すと 404 になる）。
+        from dynamic_prompt.quiz_server import _STATIC_DIR, quiz_routes
         import dynamic_prompt.quiz_server as qs
 
         # OAuth 認証: 環境変数が設定されていれば GoogleProvider を有効化
@@ -134,11 +127,7 @@ def main():
 
         combined = Starlette(
             routes=[
-                Route("/", homepage),
-                Route("/events", sse_endpoint),
-                Route("/api/pending", pending_quiz),
-                Route("/api/submit", submit_answers, methods=["POST"]),
-                Route("/api/save_words", save_words, methods=["POST"]),
+                *quiz_routes(),
                 *build_admin_routes(),
                 Mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static"),
                 Mount("/", app=mcp_app),  # /mcp, /health 等をサブアプリに委譲

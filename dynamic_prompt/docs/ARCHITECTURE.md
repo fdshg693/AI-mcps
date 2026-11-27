@@ -13,8 +13,8 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 | `tools.py`                          | Variable resolvers, template rendering, vocab/quiz/story tools, and the 13 `@mcp.tool` functions. DB access via `get_repo()`                                                                                                   |
 | `main.py`                           | `mcp` FastMCP instance + entry point (`main()`), transport switch (`TRANSPORT` env), `/health`, OAuth (HTTP mode), starts quiz server (stdio only). HTTP mode mounts admin routes from `admin_api.py` before the MCP catch-all |
 | `admin_api.py`                      | `GET /admin/api/health` and `POST /admin/api/reload-config`. Registered only when `MCP_ADMIN_TOKEN` is set                                                                                                                     |
-| `quiz_server.py`                    | Starlette + uvicorn quiz web server (SSE, REST, word-save API). Runs in a daemon thread                                                                                                                                        |
-| `static/quiz.html` / `.css` / `.js` | Quiz UI (SSE connect, answer submit, word save)                                                                                                                                                                                |
+| `quiz_server.py`                    | Starlette + uvicorn quiz web server (SSE, REST, word-save API, `/q/{slug}`). Runs in a daemon thread. `quiz_routes()` is also mounted by HTTP `main.py`                                                                        |
+| `static/quiz.html` / `.css` / `.js` | Quiz UI. `/` and `/q/{slug}` share the same files; the script branches on the path                                                                                                                                             |
 | `validate.py`                       | YAML configuration consistency checker                                                                                                                                                                                         |
 
 `main.py` creates the `mcp` instance; `tools.py` imports it via side-effect import to register tools. `init_db()` runs at module level so DB init happens on every startup path.
@@ -22,7 +22,7 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 ## Transport modes
 
 - **stdio** (default, Claude Desktop): `main()` starts the quiz web server on a daemon thread (port pool 8765–8767).
-- **HTTP** (`TRANSPORT=http`): `mcp.http_app(path="/mcp")` is combined with the quiz UI routes into one Starlette app under uvicorn. `combined_lifespan` initializes both the MCP session manager and the quiz `asyncio.Queue`. Single port serves `/` (quiz UI), `/mcp`, `/health`, `/events` (SSE), `/api/*`, `/static/`. When `MCP_ADMIN_TOKEN` is set, `/admin/api/health` and `/admin/api/reload-config` are registered before `Mount("/")`. Unset token: those routes are absent and startup logs a warning.
+- **HTTP** (`TRANSPORT=http`): `mcp.http_app(path="/mcp")` is combined with `quiz_routes()` into one Starlette app under uvicorn. `combined_lifespan` initializes both the MCP session manager and the quiz `asyncio.Queue`. Single port serves `/` and `/q/{slug}` (quiz UI), `/mcp`, `/health`, `/events` (SSE), `/api/*`, `/static/`. Quiz routes are registered before `Mount("/")`. When `MCP_ADMIN_TOKEN` is set, `/admin/api/health` and `/admin/api/reload-config` are registered before that mount. Unset token: those routes are absent and startup logs a warning.
 
 **OAuth (HTTP only)**: set via `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` → FastMCP `GoogleProvider` protects `/mcp` (not `/health` or the quiz UI). `SERVICE_URL` sets the OAuth `base_url` (default `http://localhost:8080`). Unset envs = no auth (local dev).
 
@@ -38,17 +38,21 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 
 **Free answer** (two-phase — AI grades afterward): `send_free_quiz` → DB save + SSE push → browser textarea UI → saved unscored → `get_unscored_quizzes` → AI compares to `model_answer` → `score_free_answers` → `get_quiz_results` → feeds `answer_words`.
 
-- Real-time push via SSE; `/api/pending` is the fallback on page load.
+- `/` is the stdio root page: real-time push via the single in-memory SSE queue, with `/api/pending` (latest unanswered session) as the fallback on page load. The queue is not shared across Cloud Run instances.
+- `/q/{slug}` reads that one session from the DB via `GET /api/quizzes/{slug}` and does not open `/events` or `/api/pending`. `send_quiz` / `send_free_quiz` return the full URL (`SERVICE_URL` in HTTP mode, `http://127.0.0.1:{port}` in stdio).
+- Browser JSON and SSE before submit omit `correct_index` and `model_answer`. The submit response omits `model_answer` and keeps `correct_index` so the page can highlight the right choice. Scoring values stay in the repository. MCP tools that grade free answers still receive `model_answer`.
 - Cross-thread comms: `asyncio.Queue` + `asyncio.run_coroutine_threadsafe()` (sync MCP tool → async SSE).
 - Word save: browser form → `POST /api/save_words` → DB directly; picked up by the next `get_words` call (async hand-off).
 
-| Method | Path              | Description                                   |
-| ------ | ----------------- | --------------------------------------------- |
-| GET    | `/`               | serve quiz.html                               |
-| GET    | `/events`         | SSE push                                      |
-| GET    | `/api/pending`    | unanswered quizzes                            |
-| POST   | `/api/submit`     | submit + score                                |
-| POST   | `/api/save_words` | save words from the UI (lang, words, context) |
+| Method | Path                  | Description                                   |
+| ------ | --------------------- | --------------------------------------------- |
+| GET    | `/`                   | serve quiz.html (queue + latest pending)      |
+| GET    | `/q/{slug}`           | same quiz.html; loads that slug only          |
+| GET    | `/events`             | SSE push (root page only)                     |
+| GET    | `/api/pending`        | latest unanswered quiz, answers stripped      |
+| GET    | `/api/quizzes/{slug}` | one session by slug, answers stripped         |
+| POST   | `/api/submit`         | submit + score (`model_answer` stripped)      |
+| POST   | `/api/save_words`     | save words from the UI (lang, words, context) |
 
 ## Configuration-driven design
 

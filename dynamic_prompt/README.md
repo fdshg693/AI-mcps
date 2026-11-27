@@ -36,7 +36,7 @@ Claude Desktop など stdio で接続するクライアント向け。
 uv run --package dynamic_prompt dynamic_prompt
 ```
 
-- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) で変更可)。
+- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。ルート `/` は今までどおり最新 1 件。
 - SQLite DB は既定で [src/dynamic_prompt/vocab.db](src/dynamic_prompt/vocab.db)。`DB_PATH` 環境変数で差し替え可能。
 - **注意**: `fastmcp run <path>` でファイルパスを渡すとツールが二重登録されて 0 個になる。エントリーポイント `dynamic_prompt` を直接呼ぶこと。
 
@@ -61,11 +61,11 @@ uv run --package dynamic_prompt dynamic_prompt
 
 HTTP モードでは単一ポートで以下を提供する。
 
-| Path                               | 用途                                |
-| ---------------------------------- | ----------------------------------- |
-| `/mcp`                             | MCP エンドポイント (OAuth 保護対象) |
-| `/health`                          | ヘルスチェック (認証不要)           |
-| `/` `/events` `/api/*` `/static/*` | クイズ Web UI (認証不要)            |
+| Path                                           | 用途                                                  |
+| ---------------------------------------------- | ----------------------------------------------------- |
+| `/mcp`                                         | MCP エンドポイント (OAuth 保護対象)                   |
+| `/health`                                      | ヘルスチェック (認証不要)                             |
+| `/` `/q/{slug}` `/events` `/api/*` `/static/*` | クイズ Web UI (認証不要)。`/q/{slug}` はその 1 件だけ |
 
 ## このサーバー固有の認証フロー
 

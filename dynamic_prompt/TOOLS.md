@@ -107,6 +107,7 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 選択式クイズをブラウザに送信する。選択肢の順序はツール内でシャッフルされ、AI 側は「正解を先頭に置く」だけでよい。
 
 - **役割**: 選択式クイズの出口。DB 保存と SSE プッシュを同時に行う。
+- **戻り値**: その 1 件を開くフル URL（`/q/{スラッグ}`）。HTTP モードは `SERVICE_URL`、stdio は起動中ポートの `http://127.0.0.1:{port}`。セッション ID も残る。パスワードや正答は含まない。
 - **採点**: ブラウザで回答送信した瞬間に Web サーバーが正誤判定して DB に書き込む (AI の介在不要)。
 - **次に呼ぶべきツール**: ユーザーが回答した後 `get_quiz_results`。
 
@@ -142,6 +143,7 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 自由回答クイズをブラウザに送信する。各問は `model_answer` (模範解答) をセットで持ち、後の採点時に AI が参照する。
 
 - **役割**: 自由回答ループの入口。
+- **戻り値**: 選択式と同じく、その 1 件のフル URL（`/q/{スラッグ}`）。模範解答はツール戻り値にもブラウザへの配信にも含めない。採点時は `get_unscored_quizzes` が模範解答を返す。
 - **重要**: 送信した直後は採点されない。**必ず後で** `get_unscored_quizzes` → `score_free_answers` を呼ぶこと (ツールの返却メッセージにも次手順が書かれている)。
 
 ### `get_unscored_quizzes(limit)`

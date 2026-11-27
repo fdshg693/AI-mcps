@@ -233,8 +233,37 @@ function setStatus(type, text) {
 }
 
 // --- Init ---
+function quizSlugFromLocation() {
+  const match = window.location.pathname.match(/^\/q\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function loadSlugQuiz(slug) {
+  try {
+    const resp = await fetch("/api/quizzes/" + encodeURIComponent(slug));
+    const data = await resp.json();
+    if (resp.ok && data && data.session_id) {
+      renderQuiz(data);
+      setStatus("connected", "Quiz loaded");
+    } else {
+      const waiting = document.querySelector("#waiting p");
+      if (waiting) waiting.textContent = "Quiz not found.";
+      setStatus("waiting", "Quiz not found");
+    }
+  } catch {
+    setStatus("waiting", "Failed to load quiz");
+  }
+}
+
 async function init() {
-  // Check for pending quiz
+  const slug = quizSlugFromLocation();
+  if (slug) {
+    // スラッグ画面は DB の 1 件だけ。/events と /api/pending には繋がない。
+    await loadSlugQuiz(slug);
+    return;
+  }
+
+  // ルート画面だけが単一キューと最新 1 件を使う。
   try {
     const resp = await fetch("/api/pending");
     const data = await resp.json();

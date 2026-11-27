@@ -74,9 +74,39 @@ async def sse_endpoint(request: Request):
     return EventSourceResponse(_event_generator(request))
 
 
+_HIDDEN_BEFORE_SUBMIT = frozenset({"correct_index", "model_answer"})
+
+
+def browser_quiz_view(data: dict) -> dict:
+    """提出前にブラウザへ出す問題文から正答と模範解答を外す。"""
+    questions = [
+        {key: value for key, value in question.items() if key not in _HIDDEN_BEFORE_SUBMIT}
+        for question in data.get("questions", [])
+    ]
+    return {**data, "questions": questions}
+
+
+def browser_submit_view(result: dict) -> dict:
+    """提出レスポンスから模範解答を外す。正答ハイライト用の correct_index は残す。"""
+    details = [
+        {key: value for key, value in detail.items() if key != "model_answer"}
+        for detail in result.get("details", [])
+    ]
+    return {**result, "details": details}
+
+
 async def pending_quiz(_request: Request) -> JSONResponse:
     data = get_repo().quiz.get_pending()
-    return JSONResponse(data if data else {})
+    if not data:
+        return JSONResponse({})
+    return JSONResponse(browser_quiz_view(data))
+
+
+async def quiz_by_slug(request: Request) -> JSONResponse:
+    data = get_repo().quiz.get_by_slug(request.path_params["slug"])
+    if not data:
+        return JSONResponse({}, status_code=404)
+    return JSONResponse(browser_quiz_view(data))
 
 
 async def submit_answers(request: Request) -> JSONResponse:
@@ -84,7 +114,7 @@ async def submit_answers(request: Request) -> JSONResponse:
     session_id = body["session_id"]
     answers = body["answers"]
     result = get_repo().quiz.submit_answers(session_id, answers)
-    return JSONResponse(result)
+    return JSONResponse(browser_submit_view(result))
 
 
 async def save_words(request: Request) -> JSONResponse:
@@ -110,13 +140,23 @@ async def save_words(request: Request) -> JSONResponse:
 # Server lifecycle
 # ---------------------------------------------------------------------------
 
-_app = Starlette(
-    routes=[
+
+def quiz_routes() -> list[Route]:
+    """stdio と HTTP で共有するクイズルート。``Mount("/")`` より前に置く。"""
+    return [
         Route("/", homepage),
+        Route("/q/{slug}", homepage),
         Route("/events", sse_endpoint),
         Route("/api/pending", pending_quiz),
+        Route("/api/quizzes/{slug}", quiz_by_slug),
         Route("/api/submit", submit_answers, methods=["POST"]),
         Route("/api/save_words", save_words, methods=["POST"]),
+    ]
+
+
+_app = Starlette(
+    routes=[
+        *quiz_routes(),
         Mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static"),
     ],
 )
