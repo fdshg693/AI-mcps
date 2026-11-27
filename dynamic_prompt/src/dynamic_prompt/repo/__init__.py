@@ -38,12 +38,10 @@ def build_firestore_repo(project: str | None = None) -> RepoBundle:
     """
     from google.cloud import firestore
 
-    from dynamic_prompt.repo.firestore_repo import (
-        FirestoreQuizAccessRepo,
-        FirestoreQuizRepo,
-        FirestoreTopicRepo,
-        FirestoreVocabRepo,
-    )
+    from dynamic_prompt.repo.firestore_repo.gate import FirestoreQuizAccessRepo
+    from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
+    from dynamic_prompt.repo.firestore_repo.topic import FirestoreTopicRepo
+    from dynamic_prompt.repo.firestore_repo.vocab import FirestoreVocabRepo
 
     if project is None:
         project = os.environ.get("GOOGLE_CLOUD_PROJECT")

@@ -5,4 +5,4 @@
 - `__init__.py` — `init_repo()` / `get_repo()`
 - `base.py` — Protocol と、語彙ステータスの3文字列（`unlearned` / `wrong` / `memory_test`）。新しいバックエンドはこれを実装し、SQLite と同じ戻り値（時刻は ISO 8601 文字列、ID は整数）にする
 - `sqlite_repo/` — SQLite 実装
-- `firestore_repo.py` — Firestore 実装
+- `firestore_repo/` — Firestore 実装。時刻変換と採番は `support.py`。組み立ては `build_firestore_repo`

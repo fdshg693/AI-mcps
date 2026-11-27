@@ -35,14 +35,14 @@ from datetime import datetime, timezone
 from itertools import islice
 
 from dynamic_prompt.repo.base import STATUS_UNLEARNED
-from dynamic_prompt.repo.firestore_repo import (
+from dynamic_prompt.repo.firestore_repo.support import (
     _COUNTERS,
     _QUESTIONS,
     _SESSIONS,
     _TOPICS,
     _WORDS,
-    _word_doc_id,
 )
+from dynamic_prompt.repo.firestore_repo.vocab import _word_doc_id
 
 logger = logging.getLogger("migrate_to_firestore")
 

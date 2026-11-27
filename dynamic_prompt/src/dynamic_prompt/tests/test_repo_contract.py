@@ -28,14 +28,22 @@ if os.environ.get("FIRESTORE_EMULATOR_HOST"):
 def _clear_firestore() -> None:
     """エミュレータ上の全コレクションを削除する。"""
     from dynamic_prompt.repo import build_firestore_repo
-    from dynamic_prompt.repo import firestore_repo as fr
+    from dynamic_prompt.repo.firestore_repo.support import (
+        _COUNTERS,
+        _GATE,
+        _GATE_DOC,
+        _SESSIONS,
+        _TEMP_KEYS,
+        _TOPICS,
+        _WORDS,
+    )
 
     client = build_firestore_repo().vocab._client
-    for coll_name in (fr._WORDS, fr._TOPICS, fr._COUNTERS, fr._TEMP_KEYS):
+    for coll_name in (_WORDS, _TOPICS, _COUNTERS, _TEMP_KEYS):
         for doc in client.collection(coll_name).list_documents():
             doc.delete()
-    client.collection(fr._GATE).document(fr._GATE_DOC).delete()
-    for doc in client.collection(fr._SESSIONS).list_documents():
+    client.collection(_GATE).document(_GATE_DOC).delete()
+    for doc in client.collection(_SESSIONS).list_documents():
         for sub in doc.collections():
             for q in sub.list_documents():
                 q.delete()
@@ -212,14 +220,14 @@ class TestQuizMc:
         assert repo.quiz.get_by_slug(pending["slug"])["session_id"] == sid
 
     def test_backfill_missing_slug(self, repo):
-        from dynamic_prompt.repo.firestore_repo import FirestoreQuizRepo
+        from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
 
         if not isinstance(repo.quiz, FirestoreQuizRepo):
             assert repo.quiz.backfill_missing_slugs() == 0
             return
-        from dynamic_prompt.repo import firestore_repo as fr
+        from dynamic_prompt.repo.firestore_repo.support import _SESSIONS
 
-        repo.quiz._client.collection(fr._SESSIONS).document("4242").set(
+        repo.quiz._client.collection(_SESSIONS).document("4242").set(
             {
                 "id": 4242,
                 "lang": "en",
@@ -230,7 +238,7 @@ class TestQuizMc:
         )
         assert repo.quiz.backfill_missing_slugs() == 1
         assert repo.quiz.backfill_missing_slugs() == 0
-        slug = repo.quiz._client.collection(fr._SESSIONS).document("4242").get().to_dict()["slug"]
+        slug = repo.quiz._client.collection(_SESSIONS).document("4242").get().to_dict()["slug"]
         got = repo.quiz.get_by_slug(slug)
         assert got["session_id"] == 4242
         assert got["title"] == "Legacy"
