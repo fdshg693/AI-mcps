@@ -1,9 +1,11 @@
 """単語ステータス遷移の単体テスト — _save_word / _process_answer 全パターン。"""
 
-from dynamic_prompt.repo.sqlite_repo import (
+from dynamic_prompt.repo.base import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
     STATUS_WRONG,
+)
+from dynamic_prompt.repo.sqlite_repo import (
     _connect_db,
     _process_answer,
     _save_word,

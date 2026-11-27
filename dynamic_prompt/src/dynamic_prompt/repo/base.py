@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
+# 語彙ステータス。sqlite と firestore とツールが同じ3文字列を使う。
+STATUS_UNLEARNED = "unlearned"
+STATUS_WRONG = "wrong"
+STATUS_MEMORY_TEST = "memory_test"
+
 
 def new_quiz_slug() -> str:
     """URL-safe な 128bit 乱数。セッション ID とは別の公開 URL 用スラッグ。"""

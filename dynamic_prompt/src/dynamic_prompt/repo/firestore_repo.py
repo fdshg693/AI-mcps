@@ -26,11 +26,13 @@ from datetime import datetime, timedelta, timezone
 
 from google.cloud import firestore
 
-from dynamic_prompt.repo.base import GateCredential, TempKey, new_quiz_slug
-from dynamic_prompt.repo.sqlite_repo.vocab import (
+from dynamic_prompt.repo.base import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
     STATUS_WRONG,
+    GateCredential,
+    TempKey,
+    new_quiz_slug,
 )
 
 logger = logging.getLogger(__name__)

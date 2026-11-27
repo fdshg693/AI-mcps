@@ -11,11 +11,11 @@ from dynamic_prompt.models import Language
 from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.repo.base import new_quiz_slug
-from dynamic_prompt.repo.sqlite_repo import (
+from dynamic_prompt.repo.base import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
     STATUS_WRONG,
+    new_quiz_slug,
 )
 from dynamic_prompt.session import session
 
