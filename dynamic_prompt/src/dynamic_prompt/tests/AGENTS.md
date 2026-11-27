@@ -10,3 +10,4 @@
 - `test_admin_api.py` — 管理 REST（Bearer と reload）
 - `test_quiz_gate.py` — クイズ入口（ハッシュ、クッキー、失敗回数、ゲート中の HTTP）
 - `test_mcp_client.py` — MCP クライアント
+- `test_tool_list.py` — 登録されたツール名。`main` を import して `list_tools` する
