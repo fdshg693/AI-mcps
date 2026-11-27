@@ -6,7 +6,7 @@ import random
 from dataclasses import asdict
 
 from dynamic_prompt.config import config_store
-from dynamic_prompt.main import mcp
+from dynamic_prompt.mcp import mcp
 from dynamic_prompt.models import Language
 from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz

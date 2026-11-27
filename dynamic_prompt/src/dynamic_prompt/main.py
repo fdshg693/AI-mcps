@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastmcp import FastMCP
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleTokenVerifier
 from starlette.responses import JSONResponse
@@ -16,6 +15,7 @@ from starlette.responses import JSONResponse
 # __file__ = mcps/dynamic_prompt/src/dynamic_prompt/main.py → parents[2] = mcps/dynamic_prompt
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
+from dynamic_prompt.mcp import mcp  # noqa: E402
 from dynamic_prompt.repo import init_repo  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -43,8 +43,6 @@ class EmailAllowlistGoogleTokenVerifier(GoogleTokenVerifier):
             return None
         return access_token
 
-
-mcp = FastMCP("dynamic_prompt")
 
 import dynamic_prompt.tools  # noqa: E402, F401 — ツール登録 (side-effect import)
 
