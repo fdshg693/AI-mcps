@@ -141,7 +141,7 @@ def main():
         uvicorn.run(combined, host=host, port=port)
     else:
         from dynamic_prompt.config import config_store
-        from dynamic_prompt.quiz_server import start_quiz_server
+        from dynamic_prompt.quiz_stdio import start_quiz_server
 
         start_quiz_server(
             port=config_store.app_config.quiz_server_port,
