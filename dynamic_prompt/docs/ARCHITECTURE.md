@@ -11,7 +11,7 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 | `config.py`                         | YAML loading, path constants, TTL-cached `ConfigStore` (`config_store` singleton). Checks TTL on every access and auto-refreshes                                                                                                                                          |
 | `session.py`                        | `_Session` class + singleton — holds the current target language                                                                                                                                                                                                          |
 | `mcp.py`                            | The single `FastMCP("dynamic_prompt")` instance. Does not import dotenv, tools, the repository, or the quiz server                                                                                                                                                        |
-| `tools.py`                          | Variable resolvers, template rendering, vocab/quiz/story tools, and the 14 `@mcp.tool` functions. Imports `mcp` from `dynamic_prompt.mcp`. DB access via `get_repo()`                                                                                                     |
+| `tools/`                            | `instruction`, `vocab`, `quiz`, and `topic`. `__init__.py` imports those modules to register the 14 `@mcp.tool` functions. Each imports `mcp` from `dynamic_prompt.mcp`. DB access via `get_repo()`                                                                       |
 | `main.py`                           | Entry point (`main()`). After `load_dotenv`, imports `mcp` and side-effect-imports `tools`. Transport switch (`TRANSPORT` env), `/health`, OAuth (HTTP mode), starts quiz server (stdio only). HTTP mode mounts admin routes from `admin_api.py` before the MCP catch-all |
 | `admin_api.py`                      | Health, config reload, and quiz-gate password/link routes. Registered only when `MCP_ADMIN_TOKEN` is set. Responses omit the password and its hash                                                                                                                        |
 | `quiz_gate.py`                      | Password check, temporary keys, signed cookie, lock tiers. Constants for TTL and lock live here, not in prompt YAML                                                                                                                                                       |
@@ -19,7 +19,7 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 | `static/quiz.html` / `.css` / `.js` | Quiz UI. `/` and `/q/{slug}` share the same files. While gated, the password field is shown only when `data-gate="password"`                                                                                                                                              |
 | `validate.py`                       | YAML configuration consistency checker                                                                                                                                                                                                                                    |
 
-`mcp.py` creates the single `FastMCP` instance. After `load_dotenv`, `main.py` imports it and side-effect-imports `tools.py`, which registers tools by importing `mcp` from `dynamic_prompt.mcp`. `init_repo()` runs at module level so repository init happens on every startup path.
+`mcp.py` creates the single `FastMCP` instance. After `load_dotenv`, `main.py` imports it and side-effect-imports the `tools` package, which registers tools by importing `mcp` from `dynamic_prompt.mcp`. `init_repo()` runs at module level so repository init happens on every startup path.
 
 ## Transport modes
 
@@ -101,7 +101,7 @@ MCP tool `reload_config` triggers `reload()` from the AI side (edit YAML externa
 
 ## Template rendering
 
-Instructions use `str.format_map()` with `{variable}` placeholders. Each instruction declares which variable groups it needs (`user_config`, `language`). `_VAR_RESOLVERS` (`tools.py`) maps group names to functions pulling from `config_store.user_config` or `session.lang`.
+Instructions use `str.format_map()` with `{variable}` placeholders. Each instruction declares which variable groups it needs (`user_config`, `language`). `_VAR_RESOLVERS` (`tools/instruction.py`) maps group names to functions pulling from `config_store.user_config` or `session.lang`.
 
 ## Session state
 
