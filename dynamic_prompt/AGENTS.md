@@ -22,6 +22,7 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/te
 - `infra/` — Docker / Cloud Build / Terraform の定義。コマンドは置かない
 - `README.md` — 人間向け概要（日本語）
 - `TOOLS.md` — ツールの役割と呼び出し順
+- `MERMAID.md` — サービス構成、認証境界、インフラ
 - `NEXT.md` — 未着手の改善メモ
 - `pyproject.toml` — パッケージ定義。実行はアンブレラのルートで `uv run --package dynamic_prompt dynamic_prompt`
 - `.env.example` — 環境変数の見本。実体の `.env` は gitignore
