@@ -334,11 +334,11 @@ class TestGatedHttp:
         previous = session._lang
         session.lang = Language(code="en", label="English")
         try:
-            from dynamic_prompt import tools
+            from dynamic_prompt.tools import quiz
 
-            monkeypatch.setattr(tools, "push_quiz", lambda data: None)
+            monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
             set_password("open-sesame")
-            text = tools.send_quiz(
+            text = quiz.send_quiz(
                 "Stdio",
                 '[{"question": "Q", "choices": ["A", "B"], "correct_index": 0}]',
             )
@@ -379,12 +379,12 @@ class TestGatedHttp:
         previous = session._lang
         session.lang = Language(code="en", label="English")
         try:
-            from dynamic_prompt import tools
+            from dynamic_prompt.tools import quiz
 
             pushed: list[dict] = []
-            monkeypatch.setattr(tools, "push_quiz", lambda data: pushed.append(data))
+            monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
             set_password("open-sesame")
-            text = tools.send_quiz(
+            text = quiz.send_quiz(
                 "Once",
                 '[{"question": "Q1", "choices": ["A", "B"], "correct_index": 0}]',
             )
@@ -398,7 +398,7 @@ class TestGatedHttp:
             )
             slug = text.split("/q/", 1)[1].split("?", 1)[0]
             before = len(get_repo().quiz.get_by_slug(slug)["questions"])
-            again = tools.reissue_quiz_link(session_id)
+            again = quiz.reissue_quiz_link(session_id)
             assert again.startswith("URL: ")
             assert "?k=" in again
             assert again != next(line for line in text.splitlines() if line.startswith("URL: "))

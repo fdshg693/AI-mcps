@@ -122,14 +122,14 @@ class TestSendToolUrls:
         session._lang = self._previous
 
     def test_two_sends_return_different_urls_without_answers(self, monkeypatch):
-        from dynamic_prompt import tools
+        from dynamic_prompt.tools import quiz
 
         pushed = []
-        monkeypatch.setattr(tools, "push_quiz", lambda data: pushed.append(data))
+        monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
         monkeypatch.delenv("TRANSPORT", raising=False)
 
-        first = tools.send_quiz("One", json.dumps([_mc("Q1")]))
-        second = tools.send_free_quiz(
+        first = quiz.send_quiz("One", json.dumps([_mc("Q1")]))
+        second = quiz.send_free_quiz(
             "Two",
             json.dumps([{"question": "Q2", "model_answer": "secret model"}]),
         )
@@ -152,10 +152,10 @@ class TestSendToolUrls:
         assert client.get(f"/api/quizzes/{slug1}").json()["questions"][0]["question"] == "Q1"
 
     def test_http_mode_uses_service_url(self, monkeypatch):
-        from dynamic_prompt import tools
+        from dynamic_prompt.tools import quiz
 
-        monkeypatch.setattr(tools, "push_quiz", lambda data: None)
+        monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
         monkeypatch.setenv("TRANSPORT", "http")
         monkeypatch.setenv("SERVICE_URL", "https://quiz.example.com/")
-        text = tools.send_quiz("Http", json.dumps([_mc("Q")]))
+        text = quiz.send_quiz("Http", json.dumps([_mc("Q")]))
         assert "URL: https://quiz.example.com/q/" in text

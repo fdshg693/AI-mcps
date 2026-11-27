@@ -5,7 +5,7 @@ import pytest
 from dynamic_prompt.config import config_store
 from dynamic_prompt.models import Instruction, Language
 from dynamic_prompt.session import session
-from dynamic_prompt.tools import (
+from dynamic_prompt.tools.instruction import (
     _render_instruction,
     _resolve_language_vars,
     _resolve_user_config_vars,
