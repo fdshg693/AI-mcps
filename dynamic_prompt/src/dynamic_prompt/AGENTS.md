@@ -13,7 +13,6 @@
 - `config.py` / `config_source.py` — YAML の読み込みと TTL キャッシュ。ローカルか GCS
 - `prompts/` — 挙動を決める YAML
 - `validate.py` — YAML の整合性チェック
-- `database.py` — 旧 API の互換 shim。新規コードは `get_repo()`
 - `migrate_to_firestore.py` — SQLite から Firestore への移行
 - `repo/` — バックエンド非依存のリポジトリ
 - `tests/` — pytest

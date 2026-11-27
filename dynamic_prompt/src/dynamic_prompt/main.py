@@ -11,7 +11,7 @@ from fastmcp.server.auth.providers.google import GoogleTokenVerifier
 from starlette.responses import JSONResponse
 
 # 環境変数を優先しつつ、mcps/dynamic_prompt/.env をフォールバックとして読み込む
-# (load_dotenv は既存の環境変数を上書きしない)。database が import 時に
+# (load_dotenv は既存の環境変数を上書きしない)。connection.py が import 時に
 # 環境変数 (DB_PATH 等) を参照するため、それより前に読み込む。
 # __file__ = mcps/dynamic_prompt/src/dynamic_prompt/main.py → parents[2] = mcps/dynamic_prompt
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")

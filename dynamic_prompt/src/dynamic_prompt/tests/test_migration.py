@@ -4,10 +4,10 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from dynamic_prompt.database import (
+from dynamic_prompt.repo.sqlite_repo.schema import (
+    _MIGRATIONS,
     _column_exists,
     _get_current_version,
-    _MIGRATIONS,
     _migrate,
     _table_exists,
 )
