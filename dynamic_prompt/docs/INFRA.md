@@ -154,6 +154,17 @@ There is no gcloud command for redirect URIs. Edit the client in Google Auth Pla
 5. An email outside the allowlist is rejected after Google sign-in.
 6. Sign out returns to the login page.
 
+### Turning the quiz gate on
+
+Do this only after `dynamic-prompt-admin` is deployed and an allowlisted account can open `/quizzes`.
+
+1. Confirm `QUIZ_COOKIE_SECRET` is set on the MCP service (see GCP environment). Without it, a configured password closes the quiz instead of accepting the password.
+2. On `/quizzes`, set the fixed password. That is what switches public HTTP from open to gated. Slug URLs then require the password and a temporary key. The password is not stored in YAML and is not returned by MCP tools.
+3. Issue a link from the same screen when a quiz should be opened. The raw key appears once, in that response. Reloading the list shows the slug, the expiry, and whether the key was revoked. It does not show the raw key again.
+4. Revoking the password raises the generation and invalidates cookies before they expire. Stopping one link revokes that slug's temporary keys and does not change the password.
+
+The admin web writes passwords and links only through the MCP admin API. It reads the quiz list from Firestore and does not write password hashes itself. Local `pnpm dev` still refuses to open Firestore unless `FIRESTORE_EMULATOR_HOST` is set.
+
 ## Auth
 
 FastMCP `GoogleProvider` (OAuth 2.1), protecting only `/mcp` (`/health` and the quiz UI are open). Cloud Run IAM grants `allUsers` → `roles/run.invoker` (auth is app-level, not IAM-level). Configured via `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`SERVICE_URL`/`ALLOWED_EMAILS` env vars on the container. `allowed_emails` (terraform var) restricts to specific Google accounts; unset = allow all. Requires a pre-created OAuth consent screen + credentials in GCP Console, with redirect URI `{SERVICE_URL}/auth/callback`.

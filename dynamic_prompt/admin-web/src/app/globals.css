@@ -121,6 +121,58 @@ button:disabled {
   margin-top: 0.2rem;
 }
 
+.endpoints {
+  margin: 0 0 1.25rem;
+}
+
+.endpoints h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.endpoints > .note {
+  margin: 0 0 0.85rem;
+}
+
+.endpoint-rows {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.endpoint-label {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.endpoints .key {
+  margin-left: 0.35rem;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.endpoint-value {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.15rem;
+}
+
+.endpoints a,
+.endpoints code {
+  word-break: break-all;
+}
+
+.endpoints code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92rem;
+}
+
+.endpoints button {
+  flex: none;
+}
+
 .filters,
 .stack {
   display: flex;
@@ -209,4 +261,32 @@ th {
   justify-content: space-between;
   gap: 1rem;
   align-items: center;
+}
+
+.section-gap {
+  margin-top: 1.5rem;
+}
+
+.slug {
+  font-family: ui-monospace, Consolas, monospace;
+  word-break: break-all;
+}
+
+.key-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.issued {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.issued code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem;
+  word-break: break-all;
 }

@@ -6,16 +6,33 @@ tasks:
   build:
     <<: &pkg
       dir: "{{.ROOT_DIR}}"
-    desc: 管理 Web のイメージを Cloud Build でビルドして Artifact Registry へ push する
+    desc: 管理 Web のイメージを Cloud Build でビルドして Artifact Registry へ push する。接続先は手元の terraform output をイメージに埋め込む
     preconditions:
       - sh: test -n "{{.PROJECT_ID}}"
         msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
     cmds:
       - |
+        tf_out() {
+          terraform -chdir=infra/terraform output -raw "$1" 2>/dev/null || true
+        }
+        service_url="$(tf_out service_url)"
+        mcp_endpoint="$(tf_out mcp_endpoint)"
+        image_repo="$(tf_out image_repo)"
+        admin_service_url="$(tf_out admin_service_url)"
+        subs="_IMAGE={{.ADMIN_IMAGE}}"
+        add() {
+          if [ -n "$2" ]; then
+            subs="${subs},$1=$2"
+          fi
+        }
+        add _SERVICE_URL "$service_url"
+        add _MCP_ENDPOINT "$mcp_endpoint"
+        add _IMAGE_REPO "$image_repo"
+        add _ADMIN_SERVICE_URL "$admin_service_url"
         gcloud builds submit \
           --project="{{.PROJECT_ID}}" \
           --config "{{.ROOT_DIR}}/infra/cloudbuild-admin-web.yaml" \
-          --substitutions=_IMAGE="{{.ADMIN_IMAGE}}" \
+          --substitutions="$subs" \
           "{{.REPO_ROOT}}"
 
   deploy:

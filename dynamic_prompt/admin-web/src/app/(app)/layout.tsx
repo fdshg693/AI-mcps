@@ -18,6 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Link href="/dashboard">ダッシュボード</Link>
           <Link href="/configs">設定 YAML</Link>
           <Link href="/vocabulary">語彙</Link>
+          <Link href="/quizzes">クイズ</Link>
         </nav>
         <div className="who">
           <span>{email}</span>

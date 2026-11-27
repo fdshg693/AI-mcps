@@ -16,6 +16,11 @@ const schema = z.object({
   PROMPTS_BUCKET: z.preprocess(trimmed, z.string().min(1)),
   PROMPTS_PREFIX: z.preprocess(trimmed, z.string().optional().default("prompts")),
   FIRESTORE_EMULATOR_HOST: optionalText,
+  // ダッシュボードの接続先。イメージビルド時の terraform output。無くても起動する。
+  SERVICE_URL: optionalText,
+  MCP_ENDPOINT: optionalText,
+  ADMIN_SERVICE_URL: optionalText,
+  IMAGE_REPO: optionalText,
 });
 
 export type Env = z.infer<typeof schema>;

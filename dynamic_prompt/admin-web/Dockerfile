@@ -29,11 +29,20 @@ RUN pnpm build && mkdir -p public
 
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
+# terraform output at image build. Empty when the state has no outputs yet.
+ARG SERVICE_URL=
+ARG MCP_ENDPOINT=
+ARG ADMIN_SERVICE_URL=
+ARG IMAGE_REPO=
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=8080 \
     HOSTNAME=0.0.0.0 \
-    HOME=/tmp
+    HOME=/tmp \
+    SERVICE_URL=${SERVICE_URL} \
+    MCP_ENDPOINT=${MCP_ENDPOINT} \
+    ADMIN_SERVICE_URL=${ADMIN_SERVICE_URL} \
+    IMAGE_REPO=${IMAGE_REPO}
 RUN groupadd --system --gid 1001 nodejs \
     && useradd --system --uid 1001 --gid nodejs --no-create-home --shell /usr/sbin/nologin nextjs
 COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./

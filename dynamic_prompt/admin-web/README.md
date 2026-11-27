@@ -1,6 +1,6 @@
 # dynamic_prompt 管理 Web
 
-許可した Google アカウントだけが入れる管理画面です。ダッシュボード、語彙の編集と削除、GCS 上の YAML 編集ができます。YAML を保存したあとに、MCP の `POST /admin/api/reload-config` を呼びます。
+許可した Google アカウントだけが入れる管理画面です。ダッシュボード、語彙の編集と削除、GCS 上の YAML 編集ができます。ダッシュボードの接続先は、管理イメージをビルドしたときの `terraform output`（サービス、MCP、管理画面、コンテナイメージ）です。YAML を保存したあとに、MCP の `POST /admin/api/reload-config` を呼びます。
 
 ローカルの Firestore はエミュレータに向け、本番のプロジェクトへは書かないでください。本番の出し方は [docs/INFRA.md](../docs/INFRA.md) の Admin web です。
 
@@ -71,3 +71,15 @@ pnpm test
 - サインアウトでログインへ戻る
 
 未認証の疎通だけなら、パッケージルートで `task cloud:admin:check`（ログインが 200、画面はログインへ戻り、API は 401）。
+
+## クイズの入口
+
+MCP は上の起動に加え、`QUIZ_COOKIE_SECRET` を入れる（`openssl rand -hex 32`。見本はパッケージの `.env.example`）。管理画面の「クイズ」は `/quizzes`。
+
+1. 許可メールで `/quizzes` を開く。未設定のあいだは、公開 HTTP がまだ認証なしだと書いてある。
+2. パスワードを設定する。同じエミュレータに向いた MCP のスラッグ URL は、固定パスワードと一時キーを要求する。パスワードは保存後に再表示しない。
+3. 「リンクを発行」の URL はその場だけ出る。ページを読み直しても、生の一時キーは出ない。
+4. 「失効する」で世代が上がり、古いクッキーでは問題 JSON が取れなくなる。
+5. 「リンクを止める」はそのスラッグの一時キーだけを止める。パスワードは変わらない。
+
+ローカルの `pnpm dev` はエミュレータ以外の Firestore を開かない。本番の Cloud Run と本番 Firestore には書かない。

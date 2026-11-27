@@ -8,6 +8,6 @@ GCP の project は `terraform/terraform.tfvars` の `project_id`（Taskfile は
 
 - `Dockerfile` — Python 3.13-slim + uv
 - `cloudbuild.yaml` — MCP の Cloud Build
-- `cloudbuild-admin-web.yaml` — 管理 Web の Cloud Build。イメージは Artifact Registry の `dynamic-prompt/admin`。コンテキストは `mcps/` のルート
+- `cloudbuild-admin-web.yaml` — 管理 Web の Cloud Build。イメージは Artifact Registry の `dynamic-prompt/admin`。コンテキストは `mcps/` のルート。`task cloud:admin:build` が terraform output の URL を build-arg で渡す
 - `firestore-emulator.compose.yml` — ローカルエミュレータ（ポート 8085）
 - `terraform/` — GCP リソース。管理 Web は `cloud_run_admin.tf` と `iam_admin.tf`

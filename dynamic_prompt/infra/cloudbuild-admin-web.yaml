@@ -4,9 +4,22 @@ steps:
       - 'build'
       - '-f'
       - 'dynamic_prompt/admin-web/Dockerfile'
+      - '--build-arg'
+      - 'SERVICE_URL=${_SERVICE_URL}'
+      - '--build-arg'
+      - 'MCP_ENDPOINT=${_MCP_ENDPOINT}'
+      - '--build-arg'
+      - 'ADMIN_SERVICE_URL=${_ADMIN_SERVICE_URL}'
+      - '--build-arg'
+      - 'IMAGE_REPO=${_IMAGE_REPO}'
       - '-t'
       - '${_IMAGE}'
       - '.'
+substitutions:
+  _SERVICE_URL: ''
+  _MCP_ENDPOINT: ''
+  _IMAGE_REPO: ''
+  _ADMIN_SERVICE_URL: ''
 images:
   - '${_IMAGE}'
 timeout: 1200s

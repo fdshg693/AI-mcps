@@ -21,13 +21,18 @@ export function assertVocabId(id: string): string {
   return id;
 }
 
-function database(): Firestore {
+/** 開発サーバのエミュレータ検査を通した Firestore。語彙とクイズ一覧が共有する。 */
+export function openFirestore(): Firestore {
   const env = getEnv();
   assertSafeFirestoreTarget(process.env.NODE_ENV, env.FIRESTORE_EMULATOR_HOST ?? process.env.FIRESTORE_EMULATOR_HOST);
   if (getApps().length === 0) {
     initializeApp({ projectId: env.GOOGLE_CLOUD_PROJECT });
   }
   return getFirestore();
+}
+
+function database(): Firestore {
+  return openFirestore();
 }
 
 function asRecord(id: string, data: Record<string, unknown>): VocabRecord {
