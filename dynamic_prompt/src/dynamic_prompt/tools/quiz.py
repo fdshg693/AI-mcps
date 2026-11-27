@@ -43,6 +43,50 @@ def _quiz_page_url(slug: str, session_id: int) -> str:
     return gated_quiz_url(_quiz_origin(), slug, session_id)
 
 
+def _parse_question_items(questions: str) -> list[dict] | str:
+    """JSON 配列の骨格を検証する。不正ならツールの戻り文。"""
+    try:
+        items = json.loads(questions)
+    except json.JSONDecodeError as e:
+        return f"Invalid JSON: {e}"
+
+    if not isinstance(items, list) or not items:
+        return "questions must be a non-empty JSON array."
+
+    for i, question in enumerate(items):
+        if not isinstance(question, dict):
+            return f"Question {i} must be an object."
+    return items
+
+
+def _publish_quiz(lang: str, title: str, items: list[dict]) -> tuple[int, str, str]:
+    """保存し、open のときだけ push する。URL と closed の一文を返す。
+
+    保存するのは ``items`` そのもの。ブラウザへ出す形は ``browser_quiz_view`` が作る。
+    """
+    slug = new_quiz_slug()
+    session_id = get_repo().quiz.create_session(lang, title, items, slug=slug)
+    mode = access_mode()
+    if mode == "open":
+        push_quiz(
+            browser_quiz_view(
+                {
+                    "session_id": session_id,
+                    "title": title,
+                    "lang": lang,
+                    "slug": slug,
+                    "questions": items,
+                }
+            )
+        )
+    closed = (
+        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
+        if mode == "closed"
+        else ""
+    )
+    return session_id, _quiz_page_url(slug, session_id), closed
+
+
 @mcp.tool
 def send_quiz(title: str, questions: str) -> str:
     """
@@ -61,17 +105,11 @@ def send_quiz(title: str, questions: str) -> str:
                            "correct_index": 0}]
     """
     lang = session.lang.code
-    try:
-        items = json.loads(questions)
-    except json.JSONDecodeError as e:
-        return f"Invalid JSON: {e}"
-
-    if not isinstance(items, list) or not items:
-        return "questions must be a non-empty JSON array."
+    items = _parse_question_items(questions)
+    if isinstance(items, str):
+        return items
 
     for i, q in enumerate(items):
-        if not isinstance(q, dict):
-            return f"Question {i} must be an object."
         for key in ("question", "choices", "correct_index"):
             if key not in q:
                 return f"Question {i} missing required field: '{key}'."
@@ -81,31 +119,11 @@ def send_quiz(title: str, questions: str) -> str:
             return f"Question {i} correct_index out of range."
 
     items = _shuffle_choices(items)
-    slug = new_quiz_slug()
-    session_id = get_repo().quiz.create_session(lang, title, items, slug=slug)
-    mode = access_mode()
-    if mode == "open":
-        push_quiz(
-            browser_quiz_view(
-                {
-                    "session_id": session_id,
-                    "title": title,
-                    "lang": lang,
-                    "slug": slug,
-                    "questions": items,
-                }
-            )
-        )
-
-    closed = (
-        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
-        if mode == "closed"
-        else ""
-    )
+    session_id, url, closed = _publish_quiz(lang, title, items)
     return (
         f"Quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"URL: {_quiz_page_url(slug, session_id)}{closed}"
+        f"URL: {url}{closed}"
     )
 
 
@@ -173,24 +191,17 @@ def send_free_quiz(title: str, questions: str) -> str:
                            "model_answer": "J'aime lire"}}]
     """
     lang = session.lang.code
-    try:
-        items = json.loads(questions)
-    except json.JSONDecodeError as e:
-        return f"Invalid JSON: {e}"
-
-    if not isinstance(items, list) or not items:
-        return "questions must be a non-empty JSON array."
+    items = _parse_question_items(questions)
+    if isinstance(items, str):
+        return items
 
     for i, q in enumerate(items):
-        if not isinstance(q, dict):
-            return f"Question {i} must be an object."
         if "question" not in q:
             return f"Question {i} missing required field: 'question'."
         if "model_answer" not in q:
             return f"Question {i} missing required field: 'model_answer'."
 
-    # question_type を追加して DB 保存
-    db_items = [
+    stored = [
         {
             "question": q["question"],
             "model_answer": q["model_answer"],
@@ -198,33 +209,11 @@ def send_free_quiz(title: str, questions: str) -> str:
         }
         for q in items
     ]
-    slug = new_quiz_slug()
-    session_id = get_repo().quiz.create_session(lang, title, db_items, slug=slug)
-    mode = access_mode()
-    if mode == "open":
-        push_quiz(
-            browser_quiz_view(
-                {
-                    "session_id": session_id,
-                    "title": title,
-                    "lang": lang,
-                    "slug": slug,
-                    "questions": [
-                        {"question": q["question"], "question_type": "free"} for q in items
-                    ],
-                }
-            )
-        )
-
-    closed = (
-        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
-        if mode == "closed"
-        else ""
-    )
+    session_id, url, closed = _publish_quiz(lang, title, stored)
     return (
-        f"Free-answer quiz '{title}' with {len(items)} question(s) sent to web UI.\n"
+        f"Free-answer quiz '{title}' with {len(stored)} question(s) sent to web UI.\n"
         f"Session ID: {session_id}\n"
-        f"URL: {_quiz_page_url(slug, session_id)}{closed}\n"
+        f"URL: {url}{closed}\n"
         f"After the user submits, call get_unscored_quizzes() to retrieve the answers, "
         f"then score_free_answers() to record your grading."
     )
