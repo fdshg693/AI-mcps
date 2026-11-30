@@ -1,0 +1,37 @@
+version: "3"
+
+set: [errexit, pipefail]
+
+tasks:
+  up:
+    <<: &pkg
+      dir: "{{.ROOT_DIR}}"
+    desc: Firestore エミュレータを起動する（localhost:8085）
+    cmds:
+      - docker compose -f infra/firestore-emulator.compose.yml up -d --wait
+
+  down:
+    <<: *pkg
+    desc: Firestore エミュレータを止めて消す
+    cmds:
+      - docker compose -f infra/firestore-emulator.compose.yml down
+
+  test:
+    <<: *pkg
+    desc: エミュレータを起動し、契約テストを sqlite と firestore で走らせる
+    cmds:
+      - task: up
+      - cmd: uv run --project . pytest src/dynamic_prompt/tests/test_repo_contract.py -v
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
+          GOOGLE_CLOUD_PROJECT: dynamic-prompt-mcp-test
+
+  migrate:
+    <<: *pkg
+    desc: SQLite からエミュレータへ語彙を移す
+    cmds:
+      - task: up
+      - cmd: uv run --project . python -m dynamic_prompt.migrate_to_firestore --source src/dynamic_prompt/vocab.db --project dynamic-prompt-mcp-test
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
+          GOOGLE_CLOUD_PROJECT: dynamic-prompt-mcp-test

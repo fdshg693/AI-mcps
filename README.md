@@ -6,13 +6,14 @@
 
 ## 構成
 
-| パス                                                       | 内容                                                                 |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| [dynamic_prompt/](dynamic_prompt/)                         | 外国語学習用 MCP サーバー（後述）                                    |
-| [memo/](memo/)                                             | メモ管理 MCP サーバー（後述）                                        |
-| [TEMPLATES.md](TEMPLATES.md)                               | MCP サーバーを足すときの共通規約                                     |
-| [claude_desktop_config.jsonc](claude_desktop_config.jsonc) | Claude Desktop から接続する設定例                                    |
-| [.claude/rules/](.claude/rules/)                           | AI 向けの実装規約（英語・日本語混在。索引は [AGENTS.md](AGENTS.md)） |
+| パス                                                       | 内容                              |
+| ---------------------------------------------------------- | --------------------------------- |
+| [dynamic_prompt/](dynamic_prompt/)                         | 外国語学習用 MCP サーバー（後述） |
+| [memo/](memo/)                                             | メモ管理 MCP サーバー（後述）     |
+| [TEMPLATES.md](TEMPLATES.md)                               | MCP サーバーを足すときの共通規約  |
+| [claude_desktop_config.jsonc](claude_desktop_config.jsonc) | Claude Desktop から接続する設定例 |
+
+実装時の地図は各ディレクトリの `AGENTS.md`。長文の設計は [dynamic_prompt/docs/](dynamic_prompt/docs/) と [memo/docs/](memo/docs/)。
 
 ## MCP サーバー
 

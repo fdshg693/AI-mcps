@@ -1,0 +1,34 @@
+# dynamic_prompt — 外国語学習 MCP サーバー
+
+会話中の未知語を蓄積し、`unlearned → wrong → memory_test` の状態遷移で忘却対策の再出題を行う。同じプロセスで Starlette + SSE のクイズ Web UI を起動する。配線は [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、DB は [docs/SCHEMA.md](docs/SCHEMA.md)、デプロイは [docs/INFRA.md](docs/INFRA.md)。ツールの役割と呼び出し順は [TOOLS.md](TOOLS.md)。
+
+## 起動（cwd はアンブレラのルート）
+
+```bash
+uv run --package dynamic_prompt dynamic_prompt                       # stdio。クイズ Web も起動（既定 http://127.0.0.1:8765）
+TRANSPORT=http PORT=8080 uv run --package dynamic_prompt dynamic_prompt  # HTTP（Cloud Run 等）
+uv run --package dynamic_prompt python mcps/dynamic_prompt/src/dynamic_prompt/validate.py
+uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/tests/ -v
+```
+
+`fastmcp run <file>` は `mcp` を二重生成してツールが 0 個になる。エントリポイント `dynamic_prompt` で起動する。YAML はローカルの `prompts/` か `PROMPTS_URI=gs://...`。ConfigStore は TTL キャッシュ（[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
+
+## 直下
+
+- `src/dynamic_prompt/` — サーバー本体。ツール登録、設定、クイズ UI、リポジトリ
+- `admin-web/` — Next.js の管理画面。ローカルは [admin-web/README.md](admin-web/README.md)、本番は [docs/INFRA.md](docs/INFRA.md)
+- `docs/` — アーキテクチャ・スキーマ・インフラ（英語）
+- `Taskfile.yml` と `taskfiles/` — 手元とクラウド、MCP と管理 Web を分けたタスク。実行はパッケージルートで `task`
+- `infra/` — Docker / Cloud Build / Terraform の定義。コマンドは置かない
+- `README.md` — 人間向け概要（日本語）
+- `TOOLS.md` — ツールの役割と呼び出し順
+- `MERMAID.md` — サービス構成、認証境界、インフラ
+- `NEXT.md` — 未着手の改善メモ
+- `pyproject.toml` — パッケージ定義。実行はアンブレラのルートで `uv run --package dynamic_prompt dynamic_prompt`
+- `.env.example` — 環境変数の見本。実体の `.env` は gitignore
+
+## 管理 Web
+
+ローカルは Firestore エミュレータ（`127.0.0.1:8085`）に向ける。MCP は `TRANSPORT=http`、`DATA_BACKEND=firestore`、`MCP_ADMIN_TOKEN` 付きで起動し、`admin-web/` で `pnpm dev` する。トークンと許可メールは `admin-web/.env` に置く。詳細は [admin-web/README.md](admin-web/README.md)。本番の Cloud Run サービス `dynamic-prompt-admin` は [docs/INFRA.md](docs/INFRA.md)。
+
+管理 Web と Firestore 移行のプランはアンブレラの [plans/dynamic-prompt-admin-firestore](../plans/dynamic-prompt-admin-firestore/00-overview.md)。公開 HTTP でパスワードが設定済みのあいだ、問題文は `quiz_gate.py` が一時キーとクッキーで守る。固定パスワードの設定・失効と、リンクの再発行・個別失効は管理画面の「クイズ」（`/quizzes`）から行う。手順は [admin-web/README.md](admin-web/README.md)。プランはこのパッケージ直下には置かない。

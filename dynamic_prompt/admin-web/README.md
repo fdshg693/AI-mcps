@@ -1,0 +1,85 @@
+# dynamic_prompt 管理 Web
+
+許可した Google アカウントだけが入れる管理画面です。ダッシュボード、語彙の編集と削除、GCS 上の YAML 編集ができます。ダッシュボードの接続先は、管理イメージをビルドしたときの `terraform output`（サービス、MCP、管理画面、コンテナイメージ）です。YAML を保存したあとに、MCP の `POST /admin/api/reload-config` を呼びます。
+
+ローカルの Firestore はエミュレータに向け、本番のプロジェクトへは書かないでください。本番の出し方は [docs/INFRA.md](../docs/INFRA.md) の Admin web です。
+
+## 準備
+
+1. `.env.example` を `.env` にコピーする（`.env.local` でもよい。どちらも gitignore）。
+2. `NEXTAUTH_SECRET` を 16 文字以上で入れる。
+3. 管理 Web 専用の Google OAuth クライアントを作る。MCP 本体のクライアント（リダイレクトは `/auth/callback`）とは分ける。リダイレクト URI は `http://localhost:3000/api/auth/callback/google`。
+4. `ALLOWED_EMAILS` に自分のメールを入れる。空のままだと全員拒否になる。
+5. `MCP_ADMIN_TOKEN` は、これから起動する MCP と同じ値にする。
+6. `PROMPTS_BUCKET` は開発用バケットにする。本番バケットは入れない。
+
+OAuth の層の違いは [docs/OAUTH_FLOW.md](../docs/OAUTH_FLOW.md)。
+
+## 起動
+
+Firestore エミュレータ（ポート 8085、プロジェクト `dynamic-prompt-mcp-test`）:
+
+```powershell
+cd mcps/dynamic_prompt/infra
+docker compose -f firestore-emulator.compose.yml up -d --wait
+```
+
+Docker が無いときは、Java 21 を用意して firebase-tools で同じポートを開く。
+
+```powershell
+firebase emulators:start --only firestore --project dynamic-prompt-mcp-test
+```
+
+ポートを 8085 にするには、作業用ディレクトリの `firebase.json` で `emulators.firestore.port` を `8085` にする。
+
+MCP（アンブレラのルート。管理ルートは `MCP_ADMIN_TOKEN` があるときだけ載る）:
+
+```powershell
+$env:TRANSPORT = "http"
+$env:PORT = "8080"
+$env:DATA_BACKEND = "firestore"
+$env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8085"
+$env:GOOGLE_CLOUD_PROJECT = "dynamic-prompt-mcp-test"
+$env:MCP_ADMIN_TOKEN = "<.env と同じ値>"
+uv run --package dynamic_prompt dynamic_prompt
+```
+
+管理 Web:
+
+```powershell
+cd mcps/dynamic_prompt/admin-web
+pnpm install
+pnpm dev
+```
+
+ブラウザは `http://localhost:3000`。開発サーバ（`pnpm dev`）は `FIRESTORE_EMULATOR_HOST` が無いと Firestore を開かない。
+
+## 確認
+
+```powershell
+pnpm test
+```
+
+許可メールはダッシュボードへ入れる。許可外はサインイン後に拒否される。壊れた YAML は 400 で、GCS には書かない。語彙の状態と文脈の変更、削除はエミュレータに残る。
+
+本番（パッケージルートで `task cloud:admin:open`）でも同じ順で見る。
+
+- 許可メールでダッシュボードが開く
+- YAML を保存すると MCP の設定が追従する
+- 語彙を 1 件編集できる
+- 許可外のメールは拒否される
+- サインアウトでログインへ戻る
+
+未認証の疎通だけなら、パッケージルートで `task cloud:admin:check`（ログインが 200、画面はログインへ戻り、API は 401）。
+
+## クイズの入口
+
+MCP は上の起動に加え、`QUIZ_COOKIE_SECRET` を入れる（`openssl rand -hex 32`。見本はパッケージの `.env.example`）。管理画面の「クイズ」は `/quizzes`。
+
+1. 許可メールで `/quizzes` を開く。未設定のあいだは、公開 HTTP がまだ認証なしだと書いてある。
+2. パスワードを設定する。同じエミュレータに向いた MCP のスラッグ URL は、固定パスワードと一時キーを要求する。パスワードは保存後に再表示しない。
+3. 「リンクを発行」の URL はその場だけ出る。ページを読み直しても、生の一時キーは出ない。
+4. 「失効する」で世代が上がり、古いクッキーでは問題 JSON が取れなくなる。
+5. 「リンクを止める」はそのスラッグの一時キーだけを止める。パスワードは変わらない。
+
+ローカルの `pnpm dev` はエミュレータ以外の Firestore を開かない。本番の Cloud Run と本番 Firestore には書かない。

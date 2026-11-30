@@ -1,0 +1,20 @@
+# `dynamic_prompt` パッケージ
+
+配線とリクエストの流れは [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。DB の中身は [docs/SCHEMA.md](../../docs/SCHEMA.md)。
+
+- `mcp.py` — `FastMCP` インスタンス。入口と HTTP の組み立ては `main.py`
+- `main.py` — 入口。dotenv のあとで `tools` を登録する。stdio では `quiz_stdio.start_quiz_server` を呼ぶ。HTTP は `quiz_stdio` を import せず、管理ルートを `Mount("/")` より前に展開する
+- `admin_api.py` — `GET /admin/api/health`、`POST /admin/api/reload-config`、クイズ入口（`/admin/api/quiz-gate`）。`MCP_ADMIN_TOKEN` があるときだけ載る。Bearer 不一致は 401、reload 成功は 202、失敗は 500。パスワードの平文は保存も応答もしない
+- `tools/` — 14 個の `@mcp.tool`。登録は `tools/__init__.py` だけ。DB は `get_repo()` 経由。ゲート中の送信 URL にだけ一時キーが付く
+- `quiz_gate.py` — 公開 HTTP の入口。パスワード照合、一時キー、クッキー、失敗回数。期限とロック段数はここの定数
+- `quiz_server.py` — ルート、SSE、ブラウザ向け JSON。キューと待受ポートを持つ。起動はしない
+- `quiz_stdio.py` — stdio のときだけ使う起動（ポートプール、デーモンスレッド、atexit）。HTTP は import しない
+- `static/` — クイズ UI（ビルド不要）
+- `session.py` — 現在の学習言語
+- `models.py` — frozen dataclass
+- `config.py` / `config_source.py` — YAML の読み込みと TTL キャッシュ。ローカルか GCS
+- `prompts/` — 挙動を決める YAML
+- `validate.py` — YAML の整合性チェック
+- `migrate_to_firestore.py` — SQLite から Firestore への移行
+- `repo/` — バックエンド非依存のリポジトリ
+- `tests/` — pytest

@@ -400,3 +400,38 @@ header .subtitle {
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   color: var(--primary);
 }
+#gate-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: var(--shadow);
+  max-width: 420px;
+  margin: 0 auto 24px;
+}
+#gate-panel[hidden] { display: none; }
+.gate-lead {
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+}
+#gate-panel label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+#gate-password {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+.gate-error {
+  min-height: 1.2em;
+  margin-top: 12px;
+  color: var(--incorrect);
+  font-size: 0.875rem;
+}

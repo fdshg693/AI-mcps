@@ -1,0 +1,65 @@
+version: "3"
+
+set: [errexit, pipefail]
+
+tasks:
+  build:
+    <<: &pkg
+      dir: "{{.ROOT_DIR}}"
+    desc: MCP イメージを Cloud Build でビルドして Artifact Registry へ push する
+    preconditions:
+      - sh: test -n "{{.PROJECT_ID}}"
+        msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
+    cmds:
+      - |
+        gcloud builds submit \
+          --project="{{.PROJECT_ID}}" \
+          --config "{{.ROOT_DIR}}/infra/cloudbuild.yaml" \
+          --substitutions=_IMAGE="{{.MCP_IMAGE}}" \
+          "{{.REPO_ROOT}}"
+
+  deploy:
+    <<: *pkg
+    desc: MCP イメージを push してから terraform apply する。apply は管理 Web も含む
+    cmds:
+      - task: build
+      - task: :terraform:apply
+
+  health:
+    <<: *pkg
+    desc: Cloud Run の MCP /health を確認する
+    cmds:
+      - |
+        url=$(terraform -chdir=infra/terraform output -raw service_url)
+        curl -sf "$url/health"
+
+  quiz:
+    <<: *pkg
+    desc: Cloud Run のクイズ画面をブラウザで開く
+    cmds:
+      - |
+        url=$(terraform -chdir=infra/terraform output -raw service_url)
+        case "{{OS}}" in
+          windows) cmd /c start "" "$url/" ;;
+          darwin) open "$url/" ;;
+          *) xdg-open "$url/" ;;
+        esac
+
+  info:
+    <<: *pkg
+    desc: Cloud Run の MCP サービス概要を表示する
+    preconditions:
+      - sh: test -n "{{.PROJECT_ID}}"
+        msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
+    cmds:
+      - |
+        gcloud run services describe dynamic-prompt \
+          --project="{{.PROJECT_ID}}" \
+          --region="{{.REGION}}" \
+          --format="table[box]( \
+            status.url:label=URL, \
+            status.conditions[0].status:label=READY, \
+            spec.template.spec.containers[0].image:label=IMAGE, \
+            spec.template.metadata.name:label=REVISION, \
+            metadata.annotations.'run.googleapis.com/launch-stage':label=STAGE \
+          )"

@@ -2,12 +2,13 @@
 
 import sqlite3
 
+from dynamic_prompt.repo.base import (
+    STATUS_MEMORY_TEST,
+    STATUS_UNLEARNED,
+    STATUS_WRONG,
+)
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 from dynamic_prompt.repo.sqlite_repo.schema import init_db
-
-STATUS_UNLEARNED = "unlearned"
-STATUS_WRONG = "wrong"
-STATUS_MEMORY_TEST = "memory_test"
 
 
 def _save_word(db: sqlite3.Connection, lang: str, word: str, context: str) -> str:

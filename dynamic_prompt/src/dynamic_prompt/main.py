@@ -5,17 +5,17 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastmcp import FastMCP
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleTokenVerifier
 from starlette.responses import JSONResponse
 
 # 環境変数を優先しつつ、mcps/dynamic_prompt/.env をフォールバックとして読み込む
-# (load_dotenv は既存の環境変数を上書きしない)。database が import 時に
+# (load_dotenv は既存の環境変数を上書きしない)。connection.py が import 時に
 # 環境変数 (DB_PATH 等) を参照するため、それより前に読み込む。
 # __file__ = mcps/dynamic_prompt/src/dynamic_prompt/main.py → parents[2] = mcps/dynamic_prompt
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
+from dynamic_prompt.mcp import mcp  # noqa: E402
 from dynamic_prompt.repo import init_repo  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -44,8 +44,6 @@ class EmailAllowlistGoogleTokenVerifier(GoogleTokenVerifier):
         return access_token
 
 
-mcp = FastMCP("dynamic_prompt")
-
 import dynamic_prompt.tools  # noqa: E402, F401 — ツール登録 (side-effect import)
 
 init_repo(
@@ -66,19 +64,11 @@ def main():
 
         import uvicorn
         from starlette.applications import Starlette
-        from starlette.routing import Mount, Route
+        from starlette.routing import Mount
         from starlette.staticfiles import StaticFiles
 
-        # クイズルートハンドラと静的ファイルディレクトリを import
-        from dynamic_prompt.quiz_server import (
-            homepage,
-            sse_endpoint,
-            pending_quiz,
-            submit_answers,
-            save_words,
-            _STATIC_DIR,
-        )
-        import dynamic_prompt.quiz_server as qs
+        # クイズルートは quiz_server.quiz_routes() と共有する（片側だけ足すと 404 になる）。
+        from dynamic_prompt.quiz_server import _STATIC_DIR, bind_quiz_loop, quiz_routes
 
         # OAuth 認証: 環境変数が設定されていれば GoogleProvider を有効化
         google_client_id = os.environ.get("GOOGLE_CLIENT_ID")
@@ -120,22 +110,24 @@ def main():
         # 重要: mcp_app.lifespan を親アプリに渡さないと MCP が動作しない
         @asynccontextmanager
         async def combined_lifespan(app):
-            # クイズキューを ASGI イベントループで初期化
-            qs._quiz_queue = asyncio.Queue()
-            qs._server_loop = asyncio.get_running_loop()
+            # クイズキューを ASGI イベントループで初期化。待受ポートは stdio だけが書く。
+            bind_quiz_loop(asyncio.get_running_loop())
             # MCP セッションマネージャーの lifespan を呼び出す
             async with mcp_app.lifespan(app):
                 yield
 
-        # 統合アプリ: クイズルート (個別) + MCP アプリ (Mount)
-        # Route は先にマッチされ、Mount("/") はフォールバックとして /mcp, /health 等を処理
+        # 統合アプリ: クイズルート (個別) + 管理 API + MCP アプリ (Mount)
+        # Route は先にマッチされ、Mount("/") はフォールバックとして /mcp, /health 等を処理。
+        # 管理ルートは Mount より前。トークン未設定なら build_admin_routes() は空。
+        from dynamic_prompt.admin_api import build_admin_routes
+        from dynamic_prompt.quiz_gate import warn_if_cookie_secret_missing
+
+        warn_if_cookie_secret_missing()
+
         combined = Starlette(
             routes=[
-                Route("/", homepage),
-                Route("/events", sse_endpoint),
-                Route("/api/pending", pending_quiz),
-                Route("/api/submit", submit_answers, methods=["POST"]),
-                Route("/api/save_words", save_words, methods=["POST"]),
+                *quiz_routes(),
+                *build_admin_routes(),
                 Mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static"),
                 Mount("/", app=mcp_app),  # /mcp, /health 等をサブアプリに委譲
             ],
@@ -147,7 +139,7 @@ def main():
         uvicorn.run(combined, host=host, port=port)
     else:
         from dynamic_prompt.config import config_store
-        from dynamic_prompt.quiz_server import start_quiz_server
+        from dynamic_prompt.quiz_stdio import start_quiz_server
 
         start_quiz_server(
             port=config_store.app_config.quiz_server_port,

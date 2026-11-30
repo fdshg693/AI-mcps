@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from dynamic_prompt.repo import get_repo, init_repo
+from dynamic_prompt.repo import init_repo
 
 _BACKENDS = ["sqlite"]
 if os.environ.get("FIRESTORE_EMULATOR_HOST"):
@@ -28,13 +28,22 @@ if os.environ.get("FIRESTORE_EMULATOR_HOST"):
 def _clear_firestore() -> None:
     """エミュレータ上の全コレクションを削除する。"""
     from dynamic_prompt.repo import build_firestore_repo
-    from dynamic_prompt.repo import firestore_repo as fr
+    from dynamic_prompt.repo.firestore_repo.support import (
+        _COUNTERS,
+        _GATE,
+        _GATE_DOC,
+        _SESSIONS,
+        _TEMP_KEYS,
+        _TOPICS,
+        _WORDS,
+    )
 
     client = build_firestore_repo().vocab._client
-    for coll_name in (fr._WORDS, fr._TOPICS, fr._COUNTERS):
+    for coll_name in (_WORDS, _TOPICS, _COUNTERS, _TEMP_KEYS):
         for doc in client.collection(coll_name).list_documents():
             doc.delete()
-    for doc in client.collection(fr._SESSIONS).list_documents():
+    client.collection(_GATE).document(_GATE_DOC).delete()
+    for doc in client.collection(_SESSIONS).list_documents():
         for sub in doc.collections():
             for q in sub.list_documents():
                 q.delete()
@@ -50,7 +59,14 @@ def repo(request):
 
         bundle = init_repo("sqlite")
         with conn_mod._connect_db() as db:
-            for table in ("quiz_questions", "quiz_sessions", "unknown_words", "story_topics"):
+            for table in (
+                "quiz_questions",
+                "quiz_sessions",
+                "unknown_words",
+                "story_topics",
+                "quiz_temp_keys",
+                "quiz_gate_credential",
+            ):
                 db.execute(f"DELETE FROM {table}")
     else:
         _clear_firestore()
@@ -172,6 +188,61 @@ class TestQuizMc:
         assert qs[0]["is_correct"] is True
         assert qs[1]["is_correct"] is False
 
+    def test_get_by_slug_does_not_mix_sessions(self, repo):
+        sid_a = repo.quiz.create_session(
+            "en",
+            "Alpha",
+            [{"question": "QA", "choices": ["A", "B"], "correct_index": 0}],
+            slug="slug-alpha",
+        )
+        sid_b = repo.quiz.create_session(
+            "en",
+            "Beta",
+            [{"question": "QB", "choices": ["X", "Y"], "correct_index": 1}],
+            slug="slug-beta",
+        )
+        got_a = repo.quiz.get_by_slug("slug-alpha")
+        got_b = repo.quiz.get_by_slug("slug-beta")
+        assert got_a["session_id"] == sid_a
+        assert got_a["title"] == "Alpha"
+        assert got_a["slug"] == "slug-alpha"
+        assert got_a["questions"][0]["question"] == "QA"
+        assert got_b["session_id"] == sid_b
+        assert got_b["questions"][0]["question"] == "QB"
+        assert got_a["questions"][0]["question"] != got_b["questions"][0]["question"]
+        assert repo.quiz.get_by_slug("missing-slug") is None
+
+    def test_create_assigns_slug_when_omitted(self, repo):
+        sid = self._make(repo, title="Auto")
+        pending = repo.quiz.get_pending()
+        assert pending["session_id"] == sid
+        assert pending["slug"]
+        assert repo.quiz.get_by_slug(pending["slug"])["session_id"] == sid
+
+    def test_backfill_missing_slug(self, repo):
+        from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
+
+        if not isinstance(repo.quiz, FirestoreQuizRepo):
+            assert repo.quiz.backfill_missing_slugs() == 0
+            return
+        from dynamic_prompt.repo.firestore_repo.support import _SESSIONS
+
+        repo.quiz._client.collection(_SESSIONS).document("4242").set(
+            {
+                "id": 4242,
+                "lang": "en",
+                "title": "Legacy",
+                "submitted_at": None,
+                "scored_at": None,
+            }
+        )
+        assert repo.quiz.backfill_missing_slugs() == 1
+        assert repo.quiz.backfill_missing_slugs() == 0
+        slug = repo.quiz._client.collection(_SESSIONS).document("4242").get().to_dict()["slug"]
+        got = repo.quiz.get_by_slug(slug)
+        assert got["session_id"] == 4242
+        assert got["title"] == "Legacy"
+
 
 # ---------------------------------------------------------------------------
 # Quiz (free-answer)
@@ -243,3 +314,87 @@ class TestTopic:
 
     def test_empty(self, repo):
         assert repo.topic.list_recent("en") == []
+
+
+# ---------------------------------------------------------------------------
+# Quiz gate (credential, temporary keys, failure count)
+# ---------------------------------------------------------------------------
+
+
+class TestQuizAccess:
+    def test_unset_set_and_revoke_advance_generation(self, repo):
+        initial = repo.gate.get_credential()
+        assert initial.generation == 0
+        assert initial.password_hash is None
+        assert initial.failure_count == 0
+
+        active = repo.gate.set_password_hash("hash-1", "2026-01-01 00:00:00")
+        assert active.generation == 1
+        assert active.password_hash == "hash-1"
+        assert active.updated_at == "2026-01-01 00:00:00"
+        assert active.failure_count == 0
+
+        updated = repo.gate.set_password_hash("hash-2", "2026-01-02 00:00:00")
+        assert updated.generation == 2
+        assert updated.password_hash == "hash-2"
+
+        revoked = repo.gate.revoke_password("2026-01-03 00:00:00")
+        assert revoked.generation == 3
+        assert revoked.password_hash is None
+        assert repo.gate.get_credential().generation == 3
+
+    def test_failure_count_is_reread_with_lock(self, repo):
+        repo.gate.set_password_hash("hash-1", "2026-01-01 00:00:00")
+
+        def lock_for(count: int) -> str | None:
+            if count >= 2:
+                return "2026-01-01 00:05:00"
+            return None
+
+        first = repo.gate.record_failure(lock_for)
+        assert first.failure_count == 1
+        assert first.locked_until is None
+        assert first.password_hash == "hash-1"
+        assert first.generation == 1
+
+        second = repo.gate.record_failure(lock_for)
+        assert second.failure_count == 2
+        assert second.locked_until == "2026-01-01 00:05:00"
+        # 次の読みは別接続（SQLite）または別 get（Firestore）で同じ値を見る。
+        reread = repo.gate.get_credential()
+        assert reread.failure_count == 2
+        assert reread.locked_until == "2026-01-01 00:05:00"
+
+        cleared = repo.gate.clear_failures()
+        assert cleared.failure_count == 0
+        assert cleared.locked_until is None
+        assert cleared.generation == 1
+        assert cleared.password_hash == "hash-1"
+
+    def test_temp_key_stores_hash_and_revoke_stops_slug(self, repo):
+        kept = repo.gate.add_temp_key(
+            key_hash="hash-kept",
+            slug="slug-a",
+            session_id=1,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        repo.gate.add_temp_key(
+            key_hash="hash-other",
+            slug="slug-b",
+            session_id=2,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        assert kept.id != 0
+        assert kept.revoked_at is None
+        hashes = {key.key_hash for key in repo.gate.keys_for_slug("slug-a")}
+        assert hashes == {"hash-kept"}
+
+        stopped = repo.gate.revoke_keys_for_slug("slug-a", "2026-01-01 01:00:00")
+        assert stopped == 1
+        revoked = repo.gate.keys_for_slug("slug-a")[0]
+        assert revoked.revoked_at == "2026-01-01 01:00:00"
+        assert repo.gate.revoke_keys_for_slug("slug-a", "2026-01-01 02:00:00") == 0
+        other = repo.gate.keys_for_slug("slug-b")[0]
+        assert other.revoked_at is None

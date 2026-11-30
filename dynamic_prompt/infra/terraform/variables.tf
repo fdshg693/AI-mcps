@@ -36,3 +36,42 @@ variable "allowed_emails" {
   type        = string
   default     = ""
 }
+
+variable "mcp_admin_token" {
+  description = "管理 REST の Bearer（MCP_ADMIN_TOKEN）。openssl rand -hex 32 相当。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}
+
+variable "quiz_cookie_secret" {
+  description = "クイズ入口クッキーの署名鍵（QUIZ_COOKIE_SECRET）。openssl rand -hex 32 相当。デフォルトなし。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}
+
+variable "admin_image" {
+  description = "管理 Web のイメージ（Artifact Registry の dynamic-prompt/admin）。秘密ではないが、プロジェクト ID を含むのでデフォルトは置かない"
+  type        = string
+}
+
+variable "nextauth_secret" {
+  description = "管理 Web の NEXTAUTH_SECRET。openssl rand -hex 32 相当。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}
+
+variable "admin_google_client_id" {
+  description = "管理 Web 専用の Google OAuth クライアント ID。MCP 本体の google_client_id とは分ける"
+  type        = string
+}
+
+variable "admin_google_client_secret" {
+  description = "管理 Web 専用の Google OAuth クライアントシークレット。terraform.tfvars に置き、コミットしない"
+  type        = string
+  sensitive   = true
+}
+
+variable "admin_service_url" {
+  description = "管理 Web の Cloud Run URL。NEXTAUTH_URL に使う。初回は https://dynamic-prompt-admin-<PROJECT_NUMBER>.<region>.run.app を入れる"
+  type        = string
+}

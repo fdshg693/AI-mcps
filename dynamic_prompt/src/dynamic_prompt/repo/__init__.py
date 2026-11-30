@@ -7,9 +7,16 @@
 
 import os
 
-from dynamic_prompt.repo.base import QuizRepo, RepoBundle, TopicRepo, VocabRepo
+from dynamic_prompt.repo.base import (
+    QuizAccessRepo,
+    QuizRepo,
+    RepoBundle,
+    TopicRepo,
+    VocabRepo,
+)
 
 __all__ = [
+    "QuizAccessRepo",
     "QuizRepo",
     "RepoBundle",
     "TopicRepo",
@@ -31,11 +38,10 @@ def build_firestore_repo(project: str | None = None) -> RepoBundle:
     """
     from google.cloud import firestore
 
-    from dynamic_prompt.repo.firestore_repo import (
-        FirestoreQuizRepo,
-        FirestoreTopicRepo,
-        FirestoreVocabRepo,
-    )
+    from dynamic_prompt.repo.firestore_repo.gate import FirestoreQuizAccessRepo
+    from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
+    from dynamic_prompt.repo.firestore_repo.topic import FirestoreTopicRepo
+    from dynamic_prompt.repo.firestore_repo.vocab import FirestoreVocabRepo
 
     if project is None:
         project = os.environ.get("GOOGLE_CLOUD_PROJECT")
@@ -44,6 +50,7 @@ def build_firestore_repo(project: str | None = None) -> RepoBundle:
         vocab=FirestoreVocabRepo(client),
         quiz=FirestoreQuizRepo(client),
         topic=FirestoreTopicRepo(client),
+        gate=FirestoreQuizAccessRepo(client),
     )
 
 
@@ -66,6 +73,9 @@ def init_repo(backend: str | None = None) -> RepoBundle:
         raise ValueError(f"unknown backend: {backend}")
 
     _repo.vocab.init()  # マイグレーション / 接続確認等
+    if backend == "firestore":
+        # 移行スクリプトは既存文書を上書きするため触らない。欠けているスラッグだけ埋める。
+        _repo.quiz.backfill_missing_slugs()
     return _repo
 
 

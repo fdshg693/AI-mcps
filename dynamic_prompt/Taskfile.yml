@@ -1,0 +1,75 @@
+version: "3"
+
+# パッケージルート（dynamic_prompt/）で `task` する。
+#
+# local:mcp        手元の MCP サーバ。クイズ UI は同じプロセス
+# local:firestore  手元の Firestore エミュレータと契約テスト
+# cloud:mcp        MCP の Cloud Build と Cloud Run
+# cloud:admin      管理 Web の Cloud Build と Cloud Run
+# cloud:terraform  MCP と管理 Web が共有する Terraform
+# cloud:prompts    プロンプト YAML の GCS 同期
+#
+# 各タスクの dir はパッケージルート。ネストした include の dir は子に伝わらない。
+
+set: [errexit, pipefail]
+
+vars:
+  REGION: asia-northeast1
+  IMAGE_TAG: latest
+  CONTAINER: dp-test
+  # Docker / Cloud Build のコンテキストは mcps サブモジュールのルート（アンブレラのルートではない）
+  REPO_ROOT:
+    sh: git rev-parse --show-toplevel
+  PROJECT_ID:
+    sh: |
+      if [ -n "${GCP_PROJECT_ID:-}" ]; then
+        printf '%s' "$GCP_PROJECT_ID"
+        exit 0
+      fi
+      file="{{.ROOT_DIR}}/infra/terraform/terraform.tfvars"
+      [ -f "$file" ] || exit 0
+      q='"'
+      cr=$(printf '\r')
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          \#*) continue ;;
+        esac
+        set -- $line
+        key=$1
+        key=${key%%=*}
+        if [ "$key" != "project_id" ]; then
+          continue
+        fi
+        val=${line#*=}
+        while [ "${val# }" != "$val" ]; do
+          val=${val# }
+        done
+        val=${val%$cr}
+        val=${val#$q}
+        val=${val%%$q*}
+        val=${val%$cr}
+        printf '%s' "$val"
+        exit 0
+      done < "$file"
+
+includes:
+  local:
+    taskfile: ./taskfiles/local/Taskfile.yml
+    vars:
+      REPO_ROOT: "{{.REPO_ROOT}}"
+      CONTAINER: "{{.CONTAINER}}"
+  cloud:
+    taskfile: ./taskfiles/cloud/Taskfile.yml
+    vars:
+      REGION: "{{.REGION}}"
+      PROJECT_ID: "{{.PROJECT_ID}}"
+      REPO_ROOT: "{{.REPO_ROOT}}"
+      MCP_IMAGE: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/server:{{.IMAGE_TAG}}"
+      ADMIN_IMAGE: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/admin:{{.IMAGE_TAG}}"
+
+tasks:
+  default:
+    desc: タスク一覧を表示する
+    silent: true
+    cmds:
+      - task --list

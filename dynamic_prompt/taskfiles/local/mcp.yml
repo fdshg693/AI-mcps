@@ -1,0 +1,50 @@
+version: "3"
+
+set: [errexit, pipefail]
+
+tasks:
+  build:
+    <<: &pkg
+      dir: "{{.ROOT_DIR}}"
+    desc: MCP サーバの Docker イメージを手元でビルドする
+    cmds:
+      - docker build -f infra/Dockerfile -t dynamic-prompt {{.REPO_ROOT}}
+
+  run:
+    <<: *pkg
+    desc: MCP サーバを手元で起動する（http、localhost:8080。クイズ UI もここ）
+    cmds:
+      - task: build
+      - docker run -d -p 8080:8080 -v dp-data:/data --name {{.CONTAINER}} dynamic-prompt
+
+  stop:
+    <<: *pkg
+    desc: 手元の MCP コンテナを止めて消す
+    cmds:
+      - cmd: docker stop {{.CONTAINER}}
+        ignore_error: true
+      - cmd: docker rm {{.CONTAINER}}
+        ignore_error: true
+
+  health:
+    <<: *pkg
+    desc: 手元の /health を確認する
+    cmds:
+      - curl -sf http://localhost:8080/health
+
+  logs:
+    <<: *pkg
+    desc: 手元の MCP コンテナのログを追う
+    cmds:
+      - docker logs -f {{.CONTAINER}}
+
+  quiz:
+    <<: *pkg
+    desc: 手元のクイズ画面をブラウザで開く
+    cmds:
+      - |
+        case "{{OS}}" in
+          windows) cmd /c start "" "http://localhost:8080/" ;;
+          darwin) open "http://localhost:8080/" ;;
+          *) xdg-open "http://localhost:8080/" ;;
+        esac

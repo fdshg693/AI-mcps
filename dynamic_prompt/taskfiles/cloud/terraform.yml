@@ -1,0 +1,35 @@
+version: "3"
+
+set: [errexit, pipefail]
+
+tasks:
+  init:
+    <<: &pkg
+      dir: "{{.ROOT_DIR}}"
+    desc: terraform init
+    cmds:
+      - terraform -chdir=infra/terraform init
+
+  plan:
+    <<: *pkg
+    desc: terraform plan
+    cmds:
+      - terraform -chdir=infra/terraform plan
+
+  apply:
+    <<: *pkg
+    desc: terraform apply。MCP と管理 Web の両方に効く
+    cmds:
+      - terraform -chdir=infra/terraform apply
+
+  output:
+    <<: *pkg
+    desc: terraform output
+    cmds:
+      - terraform -chdir=infra/terraform output
+
+  destroy:
+    <<: *pkg
+    desc: terraform destroy
+    cmds:
+      - terraform -chdir=infra/terraform destroy

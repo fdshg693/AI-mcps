@@ -1,18 +1,11 @@
 """自由回答クイズの単体テスト — DB保存・提出・採点。"""
 
-from dynamic_prompt.database import (
-    _connect_db,
-    get_pending_quiz,
-    get_quiz_results_db,
-    get_unscored_sessions_db,
-    save_quiz_session,
-    score_free_answers_db,
-    submit_quiz_answers,
-)
+from dynamic_prompt.repo import get_repo
+from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
 # ---------------------------------------------------------------------------
-# save_quiz_session (free questions)
+# quiz.create_session (free questions)
 # ---------------------------------------------------------------------------
 
 
@@ -26,7 +19,7 @@ class TestSaveFreeQuizSession:
                 "question_type": "free",
             },
         ]
-        sid = save_quiz_session("fr", "Free Quiz", questions)
+        sid = get_repo().quiz.create_session("fr", "Free Quiz", questions)
         assert sid is not None
 
         with _connect_db() as db:
@@ -48,7 +41,7 @@ class TestSaveFreeQuizSession:
             {"question": "MC Q1", "choices": ["A", "B"], "correct_index": 0},
             {"question": "Free Q1", "model_answer": "answer1", "question_type": "free"},
         ]
-        sid = save_quiz_session("en", "Mixed Quiz", questions)
+        sid = get_repo().quiz.create_session("en", "Mixed Quiz", questions)
 
         with _connect_db() as db:
             rows = db.execute(
@@ -60,7 +53,7 @@ class TestSaveFreeQuizSession:
             assert (rows[1]["question_type"], rows[1]["model_answer"]) == ("free", "answer1")
 
     def test_free_session_starts_as_pending(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free",
             [
@@ -77,13 +70,13 @@ class TestSaveFreeQuizSession:
 
 
 # ---------------------------------------------------------------------------
-# submit_quiz_answers (free questions)
+# quiz.submit_answers (free questions)
 # ---------------------------------------------------------------------------
 
 
 class TestSubmitFreeQuizAnswers:
     def test_submit_free_answers(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "fr",
             "Free Quiz",
             [
@@ -91,7 +84,7 @@ class TestSubmitFreeQuizAnswers:
                 {"question": "Translate: dog", "model_answer": "chien", "question_type": "free"},
             ],
         )
-        result = submit_quiz_answers(sid, ["chat", "le chien"])
+        result = get_repo().quiz.submit_answers(sid, ["chat", "le chien"])
 
         assert result["session_id"] == sid
         assert result["has_free"] is True
@@ -105,7 +98,7 @@ class TestSubmitFreeQuizAnswers:
 
     def test_submit_mixed_answers(self):
         """MC + free 混在クイズの回答提出。"""
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Mixed",
             [
@@ -113,7 +106,7 @@ class TestSubmitFreeQuizAnswers:
                 {"question": "Free Q", "model_answer": "answer", "question_type": "free"},
             ],
         )
-        result = submit_quiz_answers(sid, [0, "my answer"])
+        result = get_repo().quiz.submit_answers(sid, [0, "my answer"])
 
         assert result["mc_total"] == 1
         assert result["has_free"] is True
@@ -125,14 +118,14 @@ class TestSubmitFreeQuizAnswers:
         assert result["details"][1]["is_correct"] is None
 
     def test_submit_marks_submitted_at(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["answer"])
+        get_repo().quiz.submit_answers(sid, ["answer"])
         with _connect_db() as db:
             row = db.execute(
                 "SELECT submitted_at FROM quiz_sessions WHERE id = ?",
@@ -141,14 +134,14 @@ class TestSubmitFreeQuizAnswers:
             assert row[0] is not None
 
     def test_user_answer_text_saved_in_db(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["my text answer"])
+        get_repo().quiz.submit_answers(sid, ["my text answer"])
         with _connect_db() as db:
             row = db.execute(
                 "SELECT user_answer_text FROM quiz_questions WHERE session_id = ?",
@@ -158,27 +151,27 @@ class TestSubmitFreeQuizAnswers:
 
 
 # ---------------------------------------------------------------------------
-# get_pending_quiz (free questions)
+# quiz.get_pending (free questions)
 # ---------------------------------------------------------------------------
 
 
 class TestGetPendingFreeQuiz:
     def test_returns_free_quiz_with_type(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Pending Free",
             [
                 {"question": "Free Q1", "model_answer": "A1", "question_type": "free"},
             ],
         )
-        pending = get_pending_quiz()
+        pending = get_repo().quiz.get_pending()
         assert pending is not None
         assert pending["session_id"] == sid
         assert pending["questions"][0]["question_type"] == "free"
         assert "choices" not in pending["questions"][0]
 
     def test_returns_mixed_quiz_with_types(self):
-        save_quiz_session(
+        get_repo().quiz.create_session(
             "en",
             "Mixed",
             [
@@ -186,7 +179,7 @@ class TestGetPendingFreeQuiz:
                 {"question": "Free Q", "model_answer": "ans", "question_type": "free"},
             ],
         )
-        pending = get_pending_quiz()
+        pending = get_repo().quiz.get_pending()
         assert pending["questions"][0]["question_type"] == "mc"
         assert "choices" in pending["questions"][0]
         assert pending["questions"][1]["question_type"] == "free"
@@ -194,101 +187,101 @@ class TestGetPendingFreeQuiz:
 
 
 # ---------------------------------------------------------------------------
-# get_unscored_sessions_db
+# quiz.get_unscored
 # ---------------------------------------------------------------------------
 
 
 class TestGetUnscoredSessions:
     def test_returns_submitted_unscored(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free Quiz",
             [
                 {"question": "Q1", "model_answer": "A1", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["my answer"])
+        get_repo().quiz.submit_answers(sid, ["my answer"])
 
-        sessions = get_unscored_sessions_db("en")
+        sessions = get_repo().quiz.get_unscored("en")
         assert len(sessions) == 1
         assert sessions[0]["session_id"] == sid
         assert len(sessions[0]["questions"]) == 1
         assert sessions[0]["questions"][0]["user_answer_text"] == "my answer"
 
     def test_excludes_scored_sessions(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["ans"])
-        score_free_answers_db(sid, [{"question_index": 0, "is_correct": True}])
+        get_repo().quiz.submit_answers(sid, ["ans"])
+        get_repo().quiz.score_free_answers(sid, [{"question_index": 0, "is_correct": True}])
 
-        sessions = get_unscored_sessions_db("en")
+        sessions = get_repo().quiz.get_unscored("en")
         assert len(sessions) == 0
 
     def test_excludes_mc_only_sessions(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "MC Quiz",
             [
                 {"question": "Q", "choices": ["A", "B"], "correct_index": 0},
             ],
         )
-        submit_quiz_answers(sid, [0])
+        get_repo().quiz.submit_answers(sid, [0])
 
-        sessions = get_unscored_sessions_db("en")
+        sessions = get_repo().quiz.get_unscored("en")
         assert len(sessions) == 0
 
     def test_excludes_unsubmitted(self):
-        save_quiz_session(
+        get_repo().quiz.create_session(
             "en",
             "Not submitted",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        sessions = get_unscored_sessions_db("en")
+        sessions = get_repo().quiz.get_unscored("en")
         assert len(sessions) == 0
 
     def test_filters_by_language(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "fr",
             "French",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["ans"])
+        get_repo().quiz.submit_answers(sid, ["ans"])
 
-        assert len(get_unscored_sessions_db("fr")) == 1
-        assert len(get_unscored_sessions_db("en")) == 0
+        assert len(get_repo().quiz.get_unscored("fr")) == 1
+        assert len(get_repo().quiz.get_unscored("en")) == 0
 
     def test_respects_limit(self):
         for i in range(5):
-            sid = save_quiz_session(
+            sid = get_repo().quiz.create_session(
                 "en",
                 f"Quiz {i}",
                 [
                     {"question": "Q", "model_answer": "A", "question_type": "free"},
                 ],
             )
-            submit_quiz_answers(sid, ["ans"])
+            get_repo().quiz.submit_answers(sid, ["ans"])
 
-        sessions = get_unscored_sessions_db("en", limit=3)
+        sessions = get_repo().quiz.get_unscored("en", limit=3)
         assert len(sessions) == 3
 
 
 # ---------------------------------------------------------------------------
-# score_free_answers_db
+# quiz.score_free_answers
 # ---------------------------------------------------------------------------
 
 
 class TestScoreFreeAnswers:
     def test_scores_correct_and_incorrect(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free Quiz",
             [
@@ -296,9 +289,9 @@ class TestScoreFreeAnswers:
                 {"question": "Q2", "model_answer": "A2", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["A1", "wrong"])
+        get_repo().quiz.submit_answers(sid, ["A1", "wrong"])
 
-        result = score_free_answers_db(
+        result = get_repo().quiz.score_free_answers(
             sid,
             [
                 {"question_index": 0, "is_correct": True},
@@ -319,15 +312,15 @@ class TestScoreFreeAnswers:
             assert rows[1][1] == 0  # incorrect
 
     def test_sets_scored_at(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["ans"])
-        score_free_answers_db(sid, [{"question_index": 0, "is_correct": True}])
+        get_repo().quiz.submit_answers(sid, ["ans"])
+        get_repo().quiz.score_free_answers(sid, [{"question_index": 0, "is_correct": True}])
 
         with _connect_db() as db:
             row = db.execute(
@@ -337,8 +330,8 @@ class TestScoreFreeAnswers:
             assert row[0] is not None
 
     def test_does_not_affect_mc_questions(self):
-        """MC 問題は score_free_answers_db で変更されない。"""
-        sid = save_quiz_session(
+        """MC 問題は score_free_answers で変更されない。"""
+        sid = get_repo().quiz.create_session(
             "en",
             "Mixed",
             [
@@ -346,9 +339,9 @@ class TestScoreFreeAnswers:
                 {"question": "Free Q", "model_answer": "ans", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, [1, "my answer"])  # MC wrong, free answer
+        get_repo().quiz.submit_answers(sid, [1, "my answer"])  # MC wrong, free answer
 
-        score_free_answers_db(sid, [{"question_index": 1, "is_correct": True}])
+        get_repo().quiz.score_free_answers(sid, [{"question_index": 1, "is_correct": True}])
 
         with _connect_db() as db:
             mc_row = db.execute(
@@ -359,22 +352,22 @@ class TestScoreFreeAnswers:
 
 
 # ---------------------------------------------------------------------------
-# get_quiz_results_db (free questions)
+# quiz.get_recent_results (free questions)
 # ---------------------------------------------------------------------------
 
 
 class TestGetQuizResultsFree:
     def test_results_include_free_question_details(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Free Results",
             [
                 {"question": "Q1", "model_answer": "A1", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["my answer"])
+        get_repo().quiz.submit_answers(sid, ["my answer"])
 
-        results = get_quiz_results_db("en")
+        results = get_repo().quiz.get_recent_results("en")
         assert len(results) == 1
         q = results[0]["questions"][0]
         assert q["question_type"] == "free"
@@ -383,22 +376,22 @@ class TestGetQuizResultsFree:
         assert q["is_correct"] is None  # not scored yet
 
     def test_results_include_scored_at(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Scored",
             [
                 {"question": "Q", "model_answer": "A", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, ["A"])
-        score_free_answers_db(sid, [{"question_index": 0, "is_correct": True}])
+        get_repo().quiz.submit_answers(sid, ["A"])
+        get_repo().quiz.score_free_answers(sid, [{"question_index": 0, "is_correct": True}])
 
-        results = get_quiz_results_db("en")
+        results = get_repo().quiz.get_recent_results("en")
         assert results[0]["scored_at"] is not None
         assert results[0]["questions"][0]["is_correct"] is True
 
     def test_results_mixed_quiz(self):
-        sid = save_quiz_session(
+        sid = get_repo().quiz.create_session(
             "en",
             "Mixed",
             [
@@ -406,9 +399,9 @@ class TestGetQuizResultsFree:
                 {"question": "Free Q", "model_answer": "ans", "question_type": "free"},
             ],
         )
-        submit_quiz_answers(sid, [0, "my answer"])
+        get_repo().quiz.submit_answers(sid, [0, "my answer"])
 
-        results = get_quiz_results_db("en")
+        results = get_repo().quiz.get_recent_results("en")
         qs = results[0]["questions"]
         assert qs[0]["question_type"] == "mc"
         assert qs[0]["is_correct"] is True

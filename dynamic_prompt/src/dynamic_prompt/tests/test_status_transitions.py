@@ -1,13 +1,12 @@
-"""単語ステータス遷移の単体テスト — _save_word / _process_answer 全パターン。"""
+"""単語ステータス遷移の単体テスト — save_words / process_answers 全パターン。"""
 
-from dynamic_prompt.repo.sqlite_repo import (
+from dynamic_prompt.repo import get_repo
+from dynamic_prompt.repo.base import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
     STATUS_WRONG,
-    _connect_db,
-    _process_answer,
-    _save_word,
 )
+from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
 # ---------------------------------------------------------------------------
@@ -42,19 +41,19 @@ def _insert_word(db, lang: str, word: str, status: str):
 
 
 # ---------------------------------------------------------------------------
-# _save_word
+# save_words
 # ---------------------------------------------------------------------------
 
 
 class TestSaveWord:
     def test_new_word_saved_as_unlearned(self):
+        get_repo().vocab.save_words("en", ["apple"], "I ate an apple")
         with _connect_db() as db:
-            _save_word(db, "en", "apple", "I ate an apple")
             assert _get_status(db, "en", "apple") == STATUS_UNLEARNED
 
     def test_saves_context(self):
+        get_repo().vocab.save_words("en", ["banana"], "A yellow banana")
         with _connect_db() as db:
-            _save_word(db, "en", "banana", "A yellow banana")
             row = db.execute(
                 "SELECT context FROM unknown_words WHERE lang = ? AND word = ?",
                 ("en", "banana"),
@@ -62,26 +61,25 @@ class TestSaveWord:
             assert row[0] == "A yellow banana"
 
     def test_word_is_lowercased(self):
+        get_repo().vocab.save_words("en", ["Apple"])
         with _connect_db() as db:
-            _save_word(db, "en", "Apple", "")
             assert _word_exists(db, "en", "apple")
             assert not _word_exists(db, "en", "Apple")
 
     def test_word_is_stripped(self):
+        result = get_repo().vocab.save_words("en", ["  banana  "])
+        assert result == ["banana"]
         with _connect_db() as db:
-            result = _save_word(db, "en", "  banana  ", "")
-            assert result == "banana"
             assert _word_exists(db, "en", "banana")
 
     def test_empty_word_returns_empty(self):
-        with _connect_db() as db:
-            result = _save_word(db, "en", "  ", "")
-            assert result == ""
+        result = get_repo().vocab.save_words("en", ["  "])
+        assert result == []
 
     def test_existing_word_updates_context(self):
+        get_repo().vocab.save_words("en", ["cat"], "The cat sat")
+        get_repo().vocab.save_words("en", ["cat"], "A black cat")
         with _connect_db() as db:
-            _save_word(db, "en", "cat", "The cat sat")
-            _save_word(db, "en", "cat", "A black cat")
             row = db.execute(
                 "SELECT context FROM unknown_words WHERE lang = ? AND word = ?",
                 ("en", "cat"),
@@ -90,20 +88,23 @@ class TestSaveWord:
 
     def test_existing_word_preserves_status(self):
         with _connect_db() as db:
-            _save_word(db, "en", "dog", "")
+            db.execute(
+                "INSERT INTO unknown_words (lang, word, status) VALUES (?, ?, ?)",
+                ("en", "dog", STATUS_UNLEARNED),
+            )
             db.execute(
                 "UPDATE unknown_words SET status = ? WHERE lang = ? AND word = ?",
                 (STATUS_WRONG, "en", "dog"),
             )
-            db.commit()
-            _save_word(db, "en", "dog", "New context")
+        get_repo().vocab.save_words("en", ["dog"], "New context")
+        with _connect_db() as db:
             assert _get_status(db, "en", "dog") == STATUS_WRONG
 
     def test_empty_context_preserves_existing(self):
         """空コンテキストで再保存すると既存コンテキストが保持される。"""
+        get_repo().vocab.save_words("en", ["fish"], "In the sea")
+        get_repo().vocab.save_words("en", ["fish"], "")
         with _connect_db() as db:
-            _save_word(db, "en", "fish", "In the sea")
-            _save_word(db, "en", "fish", "")
             row = db.execute(
                 "SELECT context FROM unknown_words WHERE lang = ? AND word = ?",
                 ("en", "fish"),
@@ -112,7 +113,7 @@ class TestSaveWord:
 
 
 # ---------------------------------------------------------------------------
-# _process_answer — ステータス遷移マトリックス
+# process_answers — ステータス遷移マトリックス
 # ---------------------------------------------------------------------------
 
 
@@ -132,15 +133,17 @@ class TestProcessAnswer:
     def test_unlearned_correct_deletes(self):
         with _connect_db() as db:
             _insert_word(db, "en", "easy", STATUS_UNLEARNED)
-            result = _process_answer(db, "en", "easy", True)
-            assert "removed" in result
+        result = get_repo().vocab.process_answers("en", ["easy"], [])
+        assert "removed" in result[0]
+        with _connect_db() as db:
             assert not _word_exists(db, "en", "easy")
 
     def test_unlearned_wrong_to_wrong(self):
         with _connect_db() as db:
             _insert_word(db, "en", "hard", STATUS_UNLEARNED)
-            result = _process_answer(db, "en", "hard", False)
-            assert "difficult" in result
+        result = get_repo().vocab.process_answers("en", [], ["hard"])
+        assert "difficult" in result[0]
+        with _connect_db() as db:
             assert _get_status(db, "en", "hard") == STATUS_WRONG
 
     # --- wrong ---
@@ -148,14 +151,16 @@ class TestProcessAnswer:
     def test_wrong_correct_to_memory_test(self):
         with _connect_db() as db:
             _insert_word(db, "en", "medium", STATUS_WRONG)
-            result = _process_answer(db, "en", "medium", True)
-            assert "review" in result
+        result = get_repo().vocab.process_answers("en", ["medium"], [])
+        assert "review" in result[0]
+        with _connect_db() as db:
             assert _get_status(db, "en", "medium") == STATUS_MEMORY_TEST
 
     def test_wrong_correct_sets_reviewed_at(self):
         with _connect_db() as db:
             _insert_word(db, "en", "timed", STATUS_WRONG)
-            _process_answer(db, "en", "timed", True)
+        get_repo().vocab.process_answers("en", ["timed"], [])
+        with _connect_db() as db:
             row = db.execute(
                 "SELECT reviewed_at FROM unknown_words WHERE lang = ? AND word = ?",
                 ("en", "timed"),
@@ -165,8 +170,9 @@ class TestProcessAnswer:
     def test_wrong_wrong_stays_wrong(self):
         with _connect_db() as db:
             _insert_word(db, "en", "tough", STATUS_WRONG)
-            result = _process_answer(db, "en", "tough", False)
-            assert "stays difficult" in result
+        result = get_repo().vocab.process_answers("en", [], ["tough"])
+        assert "stays difficult" in result[0]
+        with _connect_db() as db:
             assert _get_status(db, "en", "tough") == STATUS_WRONG
 
     # --- memory_test ---
@@ -174,15 +180,17 @@ class TestProcessAnswer:
     def test_memory_test_correct_deletes(self):
         with _connect_db() as db:
             _insert_word(db, "en", "learned", STATUS_MEMORY_TEST)
-            result = _process_answer(db, "en", "learned", True)
-            assert "fully learned" in result
+        result = get_repo().vocab.process_answers("en", ["learned"], [])
+        assert "fully learned" in result[0]
+        with _connect_db() as db:
             assert not _word_exists(db, "en", "learned")
 
     def test_memory_test_wrong_to_wrong(self):
         with _connect_db() as db:
             _insert_word(db, "en", "forgot", STATUS_MEMORY_TEST)
-            result = _process_answer(db, "en", "forgot", False)
-            assert "back to difficult" in result
+        result = get_repo().vocab.process_answers("en", [], ["forgot"])
+        assert "back to difficult" in result[0]
+        with _connect_db() as db:
             assert _get_status(db, "en", "forgot") == STATUS_WRONG
 
     def test_memory_test_wrong_clears_reviewed_at(self):
@@ -191,8 +199,8 @@ class TestProcessAnswer:
             db.execute(
                 "UPDATE unknown_words SET reviewed_at = datetime('now') WHERE word = 'reset'"
             )
-            db.commit()
-            _process_answer(db, "en", "reset", False)
+        get_repo().vocab.process_answers("en", [], ["reset"])
+        with _connect_db() as db:
             row = db.execute(
                 "SELECT reviewed_at FROM unknown_words WHERE lang = ? AND word = ?",
                 ("en", "reset"),
@@ -202,12 +210,11 @@ class TestProcessAnswer:
     # --- edge case ---
 
     def test_not_found_word(self):
-        with _connect_db() as db:
-            result = _process_answer(db, "en", "nonexistent", True)
-            assert "not found" in result
+        result = get_repo().vocab.process_answers("en", ["nonexistent"], [])
+        assert "not found" in result[0]
 
     def test_handles_leading_trailing_spaces(self):
         with _connect_db() as db:
             _insert_word(db, "en", "spaced", STATUS_UNLEARNED)
-            result = _process_answer(db, "en", "  spaced  ", True)
-            assert "removed" in result
+        result = get_repo().vocab.process_answers("en", ["  spaced  "], [])
+        assert "removed" in result[0]

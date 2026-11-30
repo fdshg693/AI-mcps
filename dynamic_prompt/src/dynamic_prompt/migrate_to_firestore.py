@@ -34,14 +34,15 @@ import sys
 from datetime import datetime, timezone
 from itertools import islice
 
-from dynamic_prompt.repo.firestore_repo import (
+from dynamic_prompt.repo.base import STATUS_UNLEARNED
+from dynamic_prompt.repo.firestore_repo.support import (
     _COUNTERS,
     _QUESTIONS,
     _SESSIONS,
     _TOPICS,
     _WORDS,
-    _word_doc_id,
 )
+from dynamic_prompt.repo.firestore_repo.vocab import _word_doc_id
 
 logger = logging.getLogger("migrate_to_firestore")
 
@@ -90,7 +91,7 @@ def _word_payload(row: dict) -> dict:
         "lang": row["lang"],
         "word": row["word"],
         "context": row.get("context"),
-        "status": row.get("status") or "unlearned",
+        "status": row.get("status") or STATUS_UNLEARNED,
         "reviewed_at": _parse_ts(row.get("reviewed_at")),
         "created_at": _parse_ts(row.get("created_at")),
     }

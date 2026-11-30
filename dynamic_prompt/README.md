@@ -22,7 +22,7 @@ AI に外国語学習を伴走させるための MCP サーバー。AI 単体で
        (間違えた単語は memory_test_period_hours の間隠され、後で再出題)
 ```
 
-提供される MCP ツールは 12 個。各ツールの役割と呼び出し順・依存関係は [TOOLS.md](TOOLS.md) にまとめている。
+提供される MCP ツールは 14 個。各ツールの役割と呼び出し順・依存関係は [TOOLS.md](TOOLS.md) にまとめている。
 
 ## 導入
 
@@ -36,7 +36,7 @@ Claude Desktop など stdio で接続するクライアント向け。
 uv run --package dynamic_prompt dynamic_prompt
 ```
 
-- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) で変更可)。
+- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。公開 HTTP でパスワードが設定済みのときだけ、その URL に一時キーが付く。ルート `/` は今までどおり最新 1 件。stdio とパスワード未設定の公開は無認証のまま。
 - SQLite DB は既定で [src/dynamic_prompt/vocab.db](src/dynamic_prompt/vocab.db)。`DB_PATH` 環境変数で差し替え可能。
 - **注意**: `fastmcp run <path>` でファイルパスを渡すとツールが二重登録されて 0 個になる。エントリーポイント `dynamic_prompt` を直接呼ぶこと。
 
@@ -61,11 +61,11 @@ uv run --package dynamic_prompt dynamic_prompt
 
 HTTP モードでは単一ポートで以下を提供する。
 
-| Path                               | 用途                                |
-| ---------------------------------- | ----------------------------------- |
-| `/mcp`                             | MCP エンドポイント (OAuth 保護対象) |
-| `/health`                          | ヘルスチェック (認証不要)           |
-| `/` `/events` `/api/*` `/static/*` | クイズ Web UI (認証不要)            |
+| Path                                           | 用途                                                                                                                 |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `/mcp`                                         | MCP エンドポイント (OAuth 保護対象)                                                                                  |
+| `/health`                                      | ヘルスチェック (認証不要)                                                                                            |
+| `/` `/q/{slug}` `/events` `/api/*` `/static/*` | クイズ Web UI。`/q/{slug}` はその 1 件だけ。パスワード設定済みの公開 HTTP だけ、固定パスワードと一時キーで入口を守る |
 
 ## このサーバー固有の認証フロー
 

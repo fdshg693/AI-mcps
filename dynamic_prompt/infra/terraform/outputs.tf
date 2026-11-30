@@ -12,3 +12,8 @@ output "image_repo" {
   description = "Artifact Registry image path (tag なし)"
   value       = "${var.region}-docker.pkg.dev/${var.project_id}/dynamic-prompt/server"
 }
+
+output "admin_service_url" {
+  description = "Admin web Cloud Run URL"
+  value       = google_cloud_run_v2_service.admin.uri
+}

@@ -21,3 +21,8 @@
 # Junctions created by `just links-sync` (point outside this repository)
 plans
 _umbrella
+# admin-web is a separate image (step 07). Keep its env and install tree out of the MCP image.
+**/node_modules
+dynamic_prompt/admin-web/.next
+dynamic_prompt/admin-web/.env
+dynamic_prompt/admin-web/.env.*

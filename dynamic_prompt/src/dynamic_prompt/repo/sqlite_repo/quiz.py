@@ -2,19 +2,21 @@
 
 import json
 
+from dynamic_prompt.repo.base import new_quiz_slug
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
-def save_quiz_session(lang: str, title: str, questions: list[dict]) -> int:
+def save_quiz_session(lang: str, title: str, questions: list[dict], slug: str | None = None) -> int:
     """クイズセッションと問題をDBに保存し、セッションIDを返す。
 
     各問題の ``question_type`` が ``'free'`` の場合は自由回答として保存する。
-    省略時は ``'mc'`` (選択式)。
+    省略時は ``'mc'`` (選択式)。``slug`` を省略すると URL-safe な 128bit 乱数を付ける。
     """
+    slug = slug or new_quiz_slug()
     with _connect_db() as db:
         cursor = db.execute(
-            "INSERT INTO quiz_sessions (lang, title) VALUES (?, ?)",
-            (lang, title),
+            "INSERT INTO quiz_sessions (lang, title, slug) VALUES (?, ?, ?)",
+            (lang, title, slug),
         )
         session_id = cursor.lastrowid
         for i, q in enumerate(questions):
@@ -115,22 +117,14 @@ def submit_quiz_answers(session_id: int, answers: list) -> dict:
     }
 
 
-def get_pending_quiz() -> dict | None:
-    """未回答の最新クイズセッションを返す。なければNone。"""
-    with _connect_db() as db:
-        row = db.execute(
-            "SELECT id, lang, title FROM quiz_sessions "
-            "WHERE submitted_at IS NULL ORDER BY created_at DESC LIMIT 1",
-        ).fetchone()
-        if not row:
-            return None
-        sid = row["id"]
-        questions = db.execute(
-            "SELECT question_index, question_text, choices, correct_index, "
-            "question_type, model_answer "
-            "FROM quiz_questions WHERE session_id = ? ORDER BY question_index",
-            (sid,),
-        ).fetchall()
+def _questions_payload(db, session_id: int) -> list[dict]:
+    """セッションの問題を、採点用の値を含めた形で返す。"""
+    questions = db.execute(
+        "SELECT question_index, question_text, choices, correct_index, "
+        "question_type, model_answer "
+        "FROM quiz_questions WHERE session_id = ? ORDER BY question_index",
+        (session_id,),
+    ).fetchall()
     result_questions = []
     for q in questions:
         qtype = q["question_type"] or "mc"
@@ -150,12 +144,54 @@ def get_pending_quiz() -> dict | None:
                     "correct_index": q["correct_index"],
                 }
             )
+    return result_questions
+
+
+def _session_payload(row, questions: list[dict]) -> dict:
     return {
-        "session_id": sid,
+        "session_id": row["id"],
         "lang": row["lang"],
         "title": row["title"],
-        "questions": result_questions,
+        "slug": row["slug"] or "",
+        "questions": questions,
     }
+
+
+def get_pending_quiz() -> dict | None:
+    """未回答の最新クイズセッションを返す。なければNone。"""
+    with _connect_db() as db:
+        row = db.execute(
+            "SELECT id, lang, title, slug FROM quiz_sessions "
+            "WHERE submitted_at IS NULL ORDER BY created_at DESC LIMIT 1",
+        ).fetchone()
+        if not row:
+            return None
+        questions = _questions_payload(db, row["id"])
+    return _session_payload(row, questions)
+
+
+def get_session_slug(session_id: int) -> str | None:
+    """セッションのスラッグ。無ければ None。"""
+    with _connect_db() as db:
+        row = db.execute("SELECT slug FROM quiz_sessions WHERE id = ?", (session_id,)).fetchone()
+    if not row or not row["slug"]:
+        return None
+    return row["slug"]
+
+
+def get_quiz_by_slug(slug: str) -> dict | None:
+    """スラッグでセッションを 1 件返す。無ければ None。形は ``get_pending_quiz`` と同じ。"""
+    if not slug:
+        return None
+    with _connect_db() as db:
+        row = db.execute(
+            "SELECT id, lang, title, slug FROM quiz_sessions WHERE slug = ?",
+            (slug,),
+        ).fetchone()
+        if not row:
+            return None
+        questions = _questions_payload(db, row["id"])
+    return _session_payload(row, questions)
 
 
 def get_quiz_results_db(lang: str, limit: int = 5) -> list[dict]:
@@ -291,14 +327,26 @@ def score_free_answers_db(session_id: int, scores: list[dict]) -> dict:
 class SqliteQuizRepo:
     """クイズの SQLite リポジトリ。"""
 
-    def create_session(self, lang: str, title: str, questions: list[dict]) -> int:
-        return save_quiz_session(lang, title, questions)
+    def create_session(
+        self, lang: str, title: str, questions: list[dict], slug: str | None = None
+    ) -> int:
+        return save_quiz_session(lang, title, questions, slug=slug)
 
     def submit_answers(self, session_id: int, answers: list) -> dict:
         return submit_quiz_answers(session_id, answers)
 
     def get_pending(self) -> dict | None:
         return get_pending_quiz()
+
+    def get_by_slug(self, slug: str) -> dict | None:
+        return get_quiz_by_slug(slug)
+
+    def session_slug(self, session_id: int) -> str | None:
+        return get_session_slug(session_id)
+
+    def backfill_missing_slugs(self) -> int:
+        # 既存行への埋め戻しは schema のマイグレーション 004 が行う。
+        return 0
 
     def get_recent_results(self, lang: str, limit: int = 5) -> list[dict]:
         return get_quiz_results_db(lang, limit)

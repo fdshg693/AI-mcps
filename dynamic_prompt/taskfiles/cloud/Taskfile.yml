@@ -1,0 +1,22 @@
+version: "3"
+
+includes:
+  mcp:
+    taskfile: ./mcp.yml
+    vars:
+      REGION: "{{.REGION}}"
+      PROJECT_ID: "{{.PROJECT_ID}}"
+      REPO_ROOT: "{{.REPO_ROOT}}"
+      MCP_IMAGE: "{{.MCP_IMAGE}}"
+  admin:
+    taskfile: ./admin.yml
+    vars:
+      PROJECT_ID: "{{.PROJECT_ID}}"
+      REPO_ROOT: "{{.REPO_ROOT}}"
+      ADMIN_IMAGE: "{{.ADMIN_IMAGE}}"
+  terraform:
+    taskfile: ./terraform.yml
+  prompts:
+    taskfile: ./prompts.yml
+    vars:
+      PROJECT_ID: "{{.PROJECT_ID}}"

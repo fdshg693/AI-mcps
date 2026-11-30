@@ -9,9 +9,11 @@ resource "google_cloud_run_v2_service" "app" {
   launch_stage = "GA"
 
   template {
+    service_account = google_service_account.app.email
+
     scaling {
       min_instance_count = 0
-      max_instance_count = 1 # SQLite 使用時は単一インスタンスに制限
+      max_instance_count = 1 # FASTMCP_HOME (/data/.fastmcp) は GCS マウント上の単一書き込み
     }
 
     volumes {
@@ -41,10 +43,6 @@ resource "google_cloud_run_v2_service" "app" {
         value = "http"
       }
       env {
-        name  = "DB_PATH"
-        value = "/data/vocab.db"
-      }
-      env {
         name  = "GOOGLE_CLIENT_ID"
         value = var.google_client_id
       }
@@ -72,6 +70,22 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "CONFIG_TTL_SECONDS"
         value = "60"
       }
+      env {
+        name  = "DATA_BACKEND"
+        value = "firestore"
+      }
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+      env {
+        name  = "MCP_ADMIN_TOKEN"
+        value = var.mcp_admin_token
+      }
+      env {
+        name  = "QUIZ_COOKIE_SECRET"
+        value = var.quiz_cookie_secret
+      }
 
       volume_mounts {
         name       = "dp-data"
@@ -83,5 +97,7 @@ resource "google_cloud_run_v2_service" "app" {
   depends_on = [
     google_project_service.apis,
     google_artifact_registry_repository.repo,
+    google_project_iam_member.app_datastore_user,
+    google_storage_bucket_iam_member.app_object_user,
   ]
 }
