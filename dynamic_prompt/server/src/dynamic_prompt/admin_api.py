@@ -23,6 +23,7 @@ from dynamic_prompt.quiz_gate import (
     utcnow,
 )
 from dynamic_prompt.repo import get_repo
+from dynamic_prompt.repo.base import VOCAB_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,119 @@ async def quiz_gate_revoke_link(request: Request) -> JSONResponse:
     return JSONResponse({"slug": slug, "revoked": revoked})
 
 
+def _invalid_vocab_id(word_id: str) -> bool:
+    return not word_id or "/" in word_id or "\\" in word_id or ".." in word_id or "\0" in word_id
+
+
+def _vocab_changes(body: dict | None) -> dict | JSONResponse:
+    if body is None:
+        return JSONResponse({"error": "invalid_patch"}, status_code=400)
+    changes: dict = {}
+    if "status" in body:
+        status = body["status"]
+        if not isinstance(status, str) or status not in VOCAB_STATUSES:
+            return JSONResponse({"error": "invalid_patch"}, status_code=400)
+        changes["status"] = status
+    if "context" in body:
+        context = body["context"]
+        if context is not None and not isinstance(context, str):
+            return JSONResponse({"error": "invalid_patch"}, status_code=400)
+        changes["context"] = context
+    if not changes:
+        return JSONResponse({"error": "invalid_patch"}, status_code=400)
+    return changes
+
+
+async def list_vocab(request: Request) -> JSONResponse:
+    if not _authorized(request):
+        return _deny(request, "vocab")
+    _log_request(request, "vocab")
+    lang = request.query_params.get("lang", "").strip().lower()
+    status = request.query_params.get("status", "").strip()
+    rows = []
+    for row in get_repo().vocab.list_for_admin():
+        if lang and row["lang"].lower() != lang:
+            continue
+        if status and row["status"] != status:
+            continue
+        rows.append(row)
+    rows.sort(key=lambda row: (row["lang"], row["word"]))
+    return JSONResponse(rows)
+
+
+async def update_vocab(request: Request) -> JSONResponse:
+    if not _authorized(request):
+        return _deny(request, "vocab update")
+    _log_request(request, "vocab update")
+    word_id = request.path_params["id"]
+    if _invalid_vocab_id(word_id):
+        return JSONResponse({"error": "invalid_id"}, status_code=400)
+    changes = _vocab_changes(await _read_json(request))
+    if isinstance(changes, JSONResponse):
+        return changes
+    updated = get_repo().vocab.update_for_admin(word_id, changes)
+    if updated is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return JSONResponse(updated)
+
+
+async def delete_vocab(request: Request) -> JSONResponse:
+    if not _authorized(request):
+        return _deny(request, "vocab delete")
+    _log_request(request, "vocab delete")
+    word_id = request.path_params["id"]
+    if _invalid_vocab_id(word_id):
+        return JSONResponse({"error": "invalid_id"}, status_code=400)
+    if not get_repo().vocab.delete_for_admin(word_id):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return JSONResponse({"status": "deleted"})
+
+
+def _quiz_admin_rows(sessions: list[dict], key_views: list[dict]) -> list[dict]:
+    """セッション要約と一時キーの公開ビューを、画面と同じ順で結合する。"""
+    keys_by_slug: dict[str, list[dict]] = {}
+    for key in key_views:
+        slug = key.get("slug") or ""
+        if not slug:
+            continue
+        keys_by_slug.setdefault(slug, []).append(
+            {
+                "expires_at": key.get("expires_at"),
+                "revoked": bool(key.get("revoked")),
+            }
+        )
+    for views in keys_by_slug.values():
+        views.sort(key=lambda item: item["expires_at"] or "", reverse=True)
+    rows = []
+    for session in sessions:
+        slug = session.get("slug") or ""
+        rows.append(
+            {
+                "id": session["id"],
+                "lang": session.get("lang") or "",
+                "title": session.get("title") or "",
+                "slug": slug,
+                "created_at": session.get("created_at"),
+                "keys": keys_by_slug.get(slug, []) if slug else [],
+            }
+        )
+    rows.sort(key=lambda row: (row["lang"], row["title"]))
+    rows.sort(key=lambda row: row["created_at"] or "", reverse=True)
+    return rows
+
+
+async def list_quizzes(request: Request) -> JSONResponse:
+    if not _authorized(request):
+        return _deny(request, "quizzes")
+    _log_request(request, "quizzes")
+    repo = get_repo()
+    rows = _quiz_admin_rows(
+        repo.quiz.list_session_summaries(),
+        repo.gate.list_temp_key_views(),
+    )
+    return JSONResponse(rows)
+
+
 def build_admin_routes() -> list[Route]:
     """トークン未設定なら空。起動時に警告し、ルート自体を出さない。"""
     if not _configured_token():
@@ -178,4 +292,8 @@ def build_admin_routes() -> list[Route]:
         Route("/admin/api/quiz-gate/revoke", quiz_gate_revoke_password, methods=["POST"]),
         Route("/admin/api/quiz-gate/links", quiz_gate_issue_link, methods=["POST"]),
         Route("/admin/api/quiz-gate/links/revoke", quiz_gate_revoke_link, methods=["POST"]),
+        Route("/admin/api/vocab", list_vocab, methods=["GET"]),
+        Route("/admin/api/vocab/{id}", update_vocab, methods=["PATCH"]),
+        Route("/admin/api/vocab/{id}", delete_vocab, methods=["DELETE"]),
+        Route("/admin/api/quizzes", list_quizzes, methods=["GET"]),
     ]

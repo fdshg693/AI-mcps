@@ -271,3 +271,271 @@ class TestQuizGateAdmin:
         assert revoked.status_code == 200
         assert revoked.json() == {"slug": "slug-gated", "revoked": 1}
         assert slug_has_live_key("slug-gated", utcnow()) is False
+
+
+def _nested_keys(value):
+    if isinstance(value, dict):
+        yield from value
+        for item in value.values():
+            yield from _nested_keys(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _nested_keys(item)
+
+
+_SECRET_FIELDS = {
+    "password_hash",
+    "key_hash",
+    "question_text",
+    "choices",
+    "correct_index",
+    "model_answer",
+    "user_answer",
+    "user_answer_text",
+}
+
+
+class TestVocabAndQuizAdmin:
+    def test_missing_bearer_is_401(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+
+        async def _run() -> list[int]:
+            async with _client(_app()) as client:
+                responses = [
+                    await client.get("/admin/api/vocab"),
+                    await client.patch("/admin/api/vocab/1", json={"status": "wrong"}),
+                    await client.delete("/admin/api/vocab/1"),
+                    await client.get("/admin/api/quizzes"),
+                ]
+                return [response.status_code for response in responses]
+
+        assert asyncio.run(_run()) == [401, 401, 401, 401]
+
+    def test_vocab_filter_patch_and_delete(self, monkeypatch: pytest.MonkeyPatch):
+        from dynamic_prompt.repo import get_repo
+
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        repo = get_repo()
+        repo.vocab.save_words("en", ["banana", "apple"], context="keep")
+        repo.vocab.save_words("fr", ["pomme"], context="fruit")
+        stored = {row["word"]: row for row in repo.vocab.list_for_admin()}
+        repo.vocab.process_answers("en", [], ["banana"])
+        repo.vocab.process_answers("en", ["banana"], [])
+        reviewed = repo.vocab.list_for_admin()
+        banana = next(row for row in reviewed if row["word"] == "banana")
+        assert banana["status"] == "memory_test"
+        assert banana["reviewed_at"]
+
+        async def _run() -> tuple[httpx.Response, ...]:
+            async with _client(_app()) as client:
+                listed = await client.get("/admin/api/vocab", headers=_auth())
+                filtered = await client.get(
+                    "/admin/api/vocab",
+                    headers=_auth(),
+                    params={"lang": " EN ", "status": "memory_test"},
+                )
+                unknown = await client.get(
+                    "/admin/api/vocab",
+                    headers=_auth(),
+                    params={"status": "other"},
+                )
+                empty = await client.patch(
+                    f"/admin/api/vocab/{banana['id']}",
+                    headers=_auth(),
+                    json={},
+                )
+                bad_status = await client.patch(
+                    f"/admin/api/vocab/{banana['id']}",
+                    headers=_auth(),
+                    json={"status": "other"},
+                )
+                missing = await client.patch(
+                    "/admin/api/vocab/99999",
+                    headers=_auth(),
+                    json={"status": "wrong"},
+                )
+                invalid = await client.patch(
+                    "/admin/api/vocab/foo..bar",
+                    headers=_auth(),
+                    json={"status": "wrong"},
+                )
+                slashed = await client.delete("/admin/api/vocab/a\\b", headers=_auth())
+                patched = await client.patch(
+                    f"/admin/api/vocab/{banana['id']}",
+                    headers=_auth(),
+                    json={"status": "unlearned", "context": ""},
+                )
+                deleted = await client.delete(
+                    f"/admin/api/vocab/{stored['apple']['id']}",
+                    headers=_auth(),
+                )
+                gone = await client.delete(
+                    f"/admin/api/vocab/{stored['apple']['id']}",
+                    headers=_auth(),
+                )
+                return (
+                    listed,
+                    filtered,
+                    unknown,
+                    empty,
+                    bad_status,
+                    missing,
+                    invalid,
+                    slashed,
+                    patched,
+                    deleted,
+                    gone,
+                )
+
+        (
+            listed,
+            filtered,
+            unknown,
+            empty,
+            bad_status,
+            missing,
+            invalid,
+            slashed,
+            patched,
+            deleted,
+            gone,
+        ) = asyncio.run(_run())
+        assert listed.status_code == 200
+        assert [row["word"] for row in listed.json()] == ["apple", "banana", "pomme"]
+        assert [row["lang"] for row in listed.json()] == ["en", "en", "fr"]
+        assert filtered.status_code == 200
+        assert [row["word"] for row in filtered.json()] == ["banana"]
+        assert unknown.status_code == 200
+        assert unknown.json() == []
+        assert empty.status_code == 400
+        assert empty.json()["error"] == "invalid_patch"
+        assert bad_status.status_code == 400
+        assert bad_status.json()["error"] == "invalid_patch"
+        assert missing.status_code == 404
+        assert missing.json()["error"] == "not_found"
+        assert invalid.status_code == 400
+        assert invalid.json()["error"] == "invalid_id"
+        assert slashed.status_code == 400
+        assert slashed.json()["error"] == "invalid_id"
+        assert patched.status_code == 200
+        body = patched.json()
+        assert body["status"] == "unlearned"
+        assert body["context"] is None
+        assert body["created_at"] == banana["created_at"]
+        assert body["reviewed_at"] == banana["reviewed_at"]
+        assert body["id"] == banana["id"]
+        assert deleted.status_code == 200
+        assert deleted.json() == {"status": "deleted"}
+        assert gone.status_code == 404
+        assert gone.json()["error"] == "not_found"
+
+    def test_quiz_list_omits_secrets_and_sorts(self, monkeypatch: pytest.MonkeyPatch):
+        from dynamic_prompt.repo import get_repo
+        from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
+
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        repo = get_repo()
+        older = repo.quiz.create_session(
+            "fr",
+            "Older",
+            [{"question": "SECRET-QUESTION", "choices": ["SECRET-A", "B"], "correct_index": 0}],
+            slug="slug-older",
+        )
+        newer = repo.quiz.create_session(
+            "en",
+            "Newer",
+            [
+                {
+                    "question": "SECRET-FREE",
+                    "question_type": "free",
+                    "model_answer": "SECRET-MODEL",
+                }
+            ],
+            slug="slug-newer",
+        )
+        with _connect_db() as db:
+            db.execute(
+                "UPDATE quiz_sessions SET created_at = ? WHERE id = ?",
+                ("2026-03-01 00:00:00", newer),
+            )
+            db.execute(
+                "UPDATE quiz_sessions SET created_at = ? WHERE id = ?",
+                ("2026-03-01 00:00:00", older),
+            )
+            db.execute(
+                "UPDATE quiz_sessions SET created_at = ? WHERE id = ?",
+                ("2026-01-01 00:00:00", older),
+            )
+        same_time = repo.quiz.create_session(
+            "en",
+            "Alpha",
+            [{"question": "Q", "choices": ["A"], "correct_index": 0}],
+            slug="slug-alpha",
+        )
+        with _connect_db() as db:
+            db.execute(
+                "UPDATE quiz_sessions SET created_at = ? WHERE id = ?",
+                ("2026-03-01 00:00:00", same_time),
+            )
+        repo.gate.set_password_hash("scrypt$SECRET-PASSWORD", "2026-01-01 00:00:00")
+        repo.gate.add_temp_key(
+            key_hash="SECRET-HASH-LATE",
+            slug="slug-newer",
+            session_id=newer,
+            expires_at="2026-05-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        repo.gate.add_temp_key(
+            key_hash="SECRET-HASH-MID",
+            slug="slug-newer",
+            session_id=newer,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-01-01 00:00:00",
+        )
+        repo.gate.add_temp_key(
+            key_hash="SECRET-HASH-OLD",
+            slug="slug-older",
+            session_id=older,
+            expires_at="2020-01-01 00:00:00",
+            created_at="2020-01-01 00:00:00",
+        )
+        repo.gate.revoke_keys_for_slug("slug-newer", "2026-04-01 00:00:00")
+        repo.gate.add_temp_key(
+            key_hash="SECRET-HASH-LIVE",
+            slug="slug-newer",
+            session_id=newer,
+            expires_at="2026-02-01 00:00:00",
+            created_at="2026-04-02 00:00:00",
+        )
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.get("/admin/api/quizzes", headers=_auth())
+
+        response = asyncio.run(_run())
+        assert response.status_code == 200
+        rows = response.json()
+        assert [(row["slug"], row["lang"], row["title"]) for row in rows] == [
+            ("slug-alpha", "en", "Alpha"),
+            ("slug-newer", "en", "Newer"),
+            ("slug-older", "fr", "Older"),
+        ]
+        newer_row = rows[1]
+        assert newer_row["created_at"] == "2026-03-01 00:00:00"
+        assert newer_row["keys"] == [
+            {"expires_at": "2026-05-01 00:00:00", "revoked": True},
+            {"expires_at": "2026-02-01 00:00:00", "revoked": True},
+            {"expires_at": "2026-02-01 00:00:00", "revoked": False},
+        ]
+        older_row = rows[2]
+        assert older_row["keys"] == [
+            {"expires_at": "2020-01-01 00:00:00", "revoked": False},
+        ]
+        text = response.text
+        assert "SECRET-QUESTION" not in text
+        assert "SECRET-A" not in text
+        assert "SECRET-MODEL" not in text
+        assert "SECRET-HASH" not in text
+        assert "SECRET-PASSWORD" not in text
+        assert "scrypt$" not in text
+        assert _SECRET_FIELDS.isdisjoint(_nested_keys(rows))
