@@ -2,7 +2,7 @@
 
 from google.cloud import firestore
 
-from dynamic_prompt.repo.base import new_quiz_slug
+from dynamic_prompt.repo.base import admin_session_summary, new_quiz_slug
 from dynamic_prompt.repo.firestore_repo.support import _QUESTIONS, _SESSIONS, _next_id, _to_iso
 
 
@@ -339,3 +339,20 @@ class FirestoreQuizRepo:
             "scored_count": len(scores),
             "correct_count": correct_count,
         }
+
+    def list_session_summaries(self) -> list[dict]:
+        """管理画面向け。問題サブコレクションは読まない。"""
+        summaries = []
+        for snap in self._client.collection(_SESSIONS).stream():
+            data = snap.to_dict() or {}
+            session_id = data.get("id", snap.id)
+            summaries.append(
+                admin_session_summary(
+                    id=int(session_id),
+                    lang=data.get("lang") or "",
+                    title=data.get("title") or "",
+                    slug=data.get("slug") or "",
+                    created_at=_to_iso(data.get("created_at")),
+                )
+            )
+        return summaries

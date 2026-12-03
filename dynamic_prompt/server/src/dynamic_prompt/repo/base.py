@@ -13,6 +13,75 @@ from typing import Protocol, runtime_checkable
 STATUS_UNLEARNED = "unlearned"
 STATUS_WRONG = "wrong"
 STATUS_MEMORY_TEST = "memory_test"
+VOCAB_STATUSES = frozenset({STATUS_UNLEARNED, STATUS_WRONG, STATUS_MEMORY_TEST})
+
+
+def admin_vocab_updates(changes: dict) -> dict:
+    """管理画面の patch から書いてよい列だけを取り出す。空文字の context は NULL。"""
+    updates: dict = {}
+    if "status" in changes:
+        updates["status"] = changes["status"]
+    if "context" in changes:
+        context = changes["context"]
+        updates["context"] = None if context is None or context == "" else context
+    return updates
+
+
+def admin_vocab_row(
+    *,
+    id: str,
+    lang: str,
+    word: str,
+    context: str | None,
+    status: str,
+    reviewed_at: str | None,
+    created_at: str | None,
+) -> dict:
+    """管理画面向けの語彙1件。秘密や学習用の列は持たない。"""
+    if not isinstance(context, str) or context == "":
+        context = None
+    return {
+        "id": id,
+        "lang": lang or "",
+        "word": word or "",
+        "context": context,
+        "status": status or "",
+        "reviewed_at": reviewed_at or None,
+        "created_at": created_at or None,
+    }
+
+
+def admin_session_summary(
+    *,
+    id: int,
+    lang: str,
+    title: str,
+    slug: str | None,
+    created_at: str | None,
+) -> dict:
+    """管理画面向けのセッション要約。問題本文と正答は持たない。"""
+    return {
+        "id": int(id),
+        "lang": lang or "",
+        "title": title or "",
+        "slug": slug or "",
+        "created_at": created_at or None,
+    }
+
+
+def admin_temp_key_view(
+    *,
+    slug: str | None,
+    expires_at: str | None,
+    revoked_at: str | None,
+) -> dict:
+    """一時キーの公開ビュー。``revoked_at`` が空でないときだけ失効。ハッシュは持たない。"""
+    revoked_text = "" if revoked_at is None else str(revoked_at).strip()
+    return {
+        "slug": slug or "",
+        "expires_at": expires_at or None,
+        "revoked": bool(revoked_text),
+    }
 
 
 def new_quiz_slug() -> str:
@@ -38,6 +107,24 @@ class VocabRepo(Protocol):
 
     def process_answers(self, lang: str, correct: list[str], incorrect: list[str]) -> list[str]:
         """正答・誤答にステータス遷移を適用し、結果メッセージのリストを返す。"""
+        ...
+
+    def list_for_admin(self) -> list[dict]:
+        """管理画面向けの全件。各要素は ``admin_vocab_row``。絞り込みは呼び出し側。
+
+        ``id`` は不透明な文字列で、セッション ID のような整数ではない。
+        """
+        ...
+
+    def update_for_admin(self, word_id: str, changes: dict) -> dict | None:
+        """``status`` と ``context`` だけを更新し、更新後の1件を返す。無ければ None。
+
+        ``created_at`` と ``reviewed_at`` は変えない。``context`` の空文字は NULL。
+        """
+        ...
+
+    def delete_for_admin(self, word_id: str) -> bool:
+        """管理用 id の1件を消す。消したら True、無ければ False。"""
         ...
 
 
@@ -87,6 +174,10 @@ class QuizRepo(Protocol):
 
     def score_free_answers(self, session_id: int, scores: list[dict]) -> dict:
         """自由回答の採点結果を保存する。"""
+        ...
+
+    def list_session_summaries(self) -> list[dict]:
+        """管理画面向けのセッション要約。問題は読まず、``admin_session_summary`` を返す。"""
         ...
 
 
@@ -172,6 +263,10 @@ class QuizAccessRepo(Protocol):
 
     def revoke_keys_for_slug(self, slug: str, now: str) -> int:
         """そのスラッグの未失効キーをすべて止め、止めた件数を返す。"""
+        ...
+
+    def list_temp_key_views(self) -> list[dict]:
+        """管理画面向けの一時キー。各要素は ``admin_temp_key_view``。``key_hash`` は含めない。"""
         ...
 
 

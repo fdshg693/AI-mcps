@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from google.cloud import firestore
 
-from dynamic_prompt.repo.base import GateCredential, TempKey
+from dynamic_prompt.repo.base import GateCredential, TempKey, admin_temp_key_view
 from dynamic_prompt.repo.firestore_repo.support import _GATE, _GATE_DOC, _TEMP_KEYS, _next_id
 
 
@@ -152,6 +152,20 @@ class FirestoreQuizAccessRepo:
             batch.update(ref, {"revoked_at": now})
         batch.commit()
         return len(keys)
+
+    def list_temp_key_views(self) -> list[dict]:
+        """全件の公開ビュー。``key_hash`` はコピーしない。"""
+        views = []
+        for snap in self._client.collection(_TEMP_KEYS).stream():
+            data = snap.to_dict() or {}
+            views.append(
+                admin_temp_key_view(
+                    slug=data.get("slug") or "",
+                    expires_at=data.get("expires_at"),
+                    revoked_at=data.get("revoked_at"),
+                )
+            )
+        return views
 
     def _write_credential(
         self, mutate: Callable[[GateCredential], GateCredential]

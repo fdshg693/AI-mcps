@@ -2,7 +2,7 @@
 
 import json
 
-from dynamic_prompt.repo.base import new_quiz_slug
+from dynamic_prompt.repo.base import admin_session_summary, new_quiz_slug
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
@@ -302,6 +302,22 @@ def get_unscored_sessions_db(lang: str, limit: int = 5) -> list[dict]:
     return results
 
 
+def list_session_summaries_db() -> list[dict]:
+    """管理画面向け。問題テーブルは読まない。"""
+    with _connect_db() as db:
+        rows = db.execute("SELECT id, lang, title, slug, created_at FROM quiz_sessions").fetchall()
+    return [
+        admin_session_summary(
+            id=row["id"],
+            lang=row["lang"],
+            title=row["title"],
+            slug=row["slug"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
+
+
 def score_free_answers_db(session_id: int, scores: list[dict]) -> dict:
     """AI が自由回答を採点した結果を保存する。
 
@@ -356,3 +372,6 @@ class SqliteQuizRepo:
 
     def score_free_answers(self, session_id: int, scores: list[dict]) -> dict:
         return score_free_answers_db(session_id, scores)
+
+    def list_session_summaries(self) -> list[dict]:
+        return list_session_summaries_db()

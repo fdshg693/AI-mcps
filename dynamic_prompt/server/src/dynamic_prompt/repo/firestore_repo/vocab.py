@@ -10,8 +10,10 @@ from dynamic_prompt.repo.base import (
     STATUS_MEMORY_TEST,
     STATUS_UNLEARNED,
     STATUS_WRONG,
+    admin_vocab_row,
+    admin_vocab_updates,
 )
-from dynamic_prompt.repo.firestore_repo.support import _WORDS
+from dynamic_prompt.repo.firestore_repo.support import _WORDS, _to_iso
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +93,43 @@ class FirestoreVocabRepo:
         if len(pool) > limit:
             pool = random.sample(pool, limit)
         return pool
+
+    def list_for_admin(self) -> list[dict]:
+        """管理画面向けの全件。文書 ID をそのまま ``id`` にする。絞り込みはしない。"""
+        return [self._admin_view(snap) for snap in self._client.collection(_WORDS).stream()]
+
+    def update_for_admin(self, word_id: str, changes: dict) -> dict | None:
+        """``status`` と ``context`` だけを更新する。``created_at`` と ``reviewed_at`` は触らない。"""
+        ref = self._client.collection(_WORDS).document(word_id)
+        snap = ref.get()
+        if not snap.exists:
+            return None
+        updates = admin_vocab_updates(changes)
+        if updates:
+            ref.update(updates)
+            snap = ref.get()
+        return self._admin_view(snap)
+
+    def delete_for_admin(self, word_id: str) -> bool:
+        """文書 ID の1件を消す。消したら True。"""
+        ref = self._client.collection(_WORDS).document(word_id)
+        snap = ref.get()
+        if not snap.exists:
+            return False
+        ref.delete()
+        return True
+
+    def _admin_view(self, snap) -> dict:
+        data = snap.to_dict() or {}
+        return admin_vocab_row(
+            id=snap.id,
+            lang=data.get("lang") or "",
+            word=data.get("word") or "",
+            context=data.get("context"),
+            status=data.get("status") or "",
+            reviewed_at=_to_iso(data.get("reviewed_at")),
+            created_at=_to_iso(data.get("created_at")),
+        )
 
     def process_answers(self, lang: str, correct: list[str], incorrect: list[str]) -> list[str]:
         """正答・誤答にステータス遷移を適用し、結果メッセージのリストを返す。"""

@@ -122,6 +122,48 @@ class TestVocab:
         msgs = repo.vocab.process_answers("en", ["ghost"], [])
         assert "not found" in msgs[0]
 
+    def test_admin_round_trip_keeps_timestamps(self, repo):
+        repo.vocab.save_words("En", ["Apple"], context="note")
+        repo.vocab.process_answers("En", [], ["apple"])
+        repo.vocab.process_answers("En", ["apple"], [])
+        rows = repo.vocab.list_for_admin()
+        assert len(rows) == 1
+        row = rows[0]
+        assert set(row) == {
+            "id",
+            "lang",
+            "word",
+            "context",
+            "status",
+            "reviewed_at",
+            "created_at",
+        }
+        assert isinstance(row["id"], str) and row["id"]
+        assert row["lang"] == "En"
+        assert row["word"] == "apple"
+        assert row["context"] == "note"
+        assert row["status"] == "memory_test"
+        assert row["created_at"]
+        assert row["reviewed_at"]
+
+        cleared = repo.vocab.update_for_admin(row["id"], {"status": "unlearned", "context": ""})
+        assert cleared["id"] == row["id"]
+        assert cleared["status"] == "unlearned"
+        assert cleared["context"] is None
+        assert cleared["created_at"] == row["created_at"]
+        assert cleared["reviewed_at"] == row["reviewed_at"]
+
+        context_only = repo.vocab.update_for_admin(row["id"], {"context": "next"})
+        assert context_only["status"] == "unlearned"
+        assert context_only["context"] == "next"
+        assert context_only["created_at"] == row["created_at"]
+        assert context_only["reviewed_at"] == row["reviewed_at"]
+
+        assert repo.vocab.update_for_admin("missing-word", {"status": "wrong"}) is None
+        assert repo.vocab.delete_for_admin("missing-word") is False
+        assert repo.vocab.delete_for_admin(row["id"]) is True
+        assert repo.vocab.list_for_admin() == []
+
 
 # ---------------------------------------------------------------------------
 # Quiz (MC)
@@ -211,6 +253,59 @@ class TestQuizMc:
         assert got_b["questions"][0]["question"] == "QB"
         assert got_a["questions"][0]["question"] != got_b["questions"][0]["question"]
         assert repo.quiz.get_by_slug("missing-slug") is None
+
+    def test_admin_list_omits_questions_and_key_hash(self, repo):
+        sid = repo.quiz.create_session(
+            "ja",
+            "Secret title",
+            [
+                {
+                    "question": "SECRET-QUESTION",
+                    "choices": ["SECRET-A", "SECRET-B"],
+                    "correct_index": 1,
+                }
+            ],
+            slug="slug-admin",
+        )
+        repo.gate.add_temp_key(
+            key_hash="SECRET-HASH",
+            slug="slug-admin",
+            session_id=sid,
+            expires_at="2020-01-01 00:00:00",
+            created_at="2020-01-01 00:00:00",
+        )
+        summaries = repo.quiz.list_session_summaries()
+        assert summaries == [
+            {
+                "id": sid,
+                "lang": "ja",
+                "title": "Secret title",
+                "slug": "slug-admin",
+                "created_at": summaries[0]["created_at"],
+            }
+        ]
+        assert isinstance(summaries[0]["id"], int)
+        assert summaries[0]["created_at"]
+        assert "SECRET-QUESTION" not in repr(summaries)
+        assert "SECRET-A" not in repr(summaries)
+        assert "questions" not in summaries[0]
+
+        views = repo.gate.list_temp_key_views()
+        assert views == [
+            {
+                "slug": "slug-admin",
+                "expires_at": "2020-01-01 00:00:00",
+                "revoked": False,
+            }
+        ]
+        assert "SECRET-HASH" not in repr(views)
+        assert "key_hash" not in views[0]
+
+        repo.gate.revoke_keys_for_slug("slug-admin", "2026-06-01 00:00:00")
+        revoked = repo.gate.list_temp_key_views()
+        assert revoked[0]["revoked"] is True
+        assert "revoked_at" not in revoked[0]
+        assert "SECRET-HASH" not in repr(revoked)
 
     def test_create_assigns_slug_when_omitted(self, repo):
         sid = self._make(repo, title="Auto")

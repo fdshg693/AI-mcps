@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from dynamic_prompt.repo.base import GateCredential, TempKey
+from dynamic_prompt.repo.base import GateCredential, TempKey, admin_temp_key_view
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 _CREDENTIAL_COLUMNS = "password_hash, generation, updated_at, failure_count, locked_until"
@@ -130,6 +130,19 @@ class SqliteQuizAccessRepo:
                 (slug,),
             ).fetchall()
         return [_temp_key_from_row(row) for row in rows]
+
+    def list_temp_key_views(self) -> list[dict]:
+        """ハッシュ列は読まない。"""
+        with _connect_db() as db:
+            rows = db.execute("SELECT slug, expires_at, revoked_at FROM quiz_temp_keys").fetchall()
+        return [
+            admin_temp_key_view(
+                slug=row["slug"],
+                expires_at=row["expires_at"],
+                revoked_at=row["revoked_at"],
+            )
+            for row in rows
+        ]
 
     def revoke_keys_for_slug(self, slug: str, now: str) -> int:
         with _connect_db() as db:
