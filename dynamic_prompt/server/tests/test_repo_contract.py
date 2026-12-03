@@ -11,7 +11,7 @@
     gcloud beta emulators firestore start --host-port=127.0.0.1:8085
     $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8085"
     $env:GOOGLE_CLOUD_PROJECT="dynamic-prompt-mcp-test"
-    uv run --project . pytest src/dynamic_prompt/tests/test_repo_contract.py -v
+    uv run --project . pytest server/tests/test_repo_contract.py -v
 """
 
 import os

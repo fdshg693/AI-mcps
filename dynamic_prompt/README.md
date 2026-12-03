@@ -36,8 +36,8 @@ Claude Desktop など stdio で接続するクライアント向け。
 uv run --package dynamic_prompt dynamic_prompt
 ```
 
-- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。公開 HTTP でパスワードが設定済みのときだけ、その URL に一時キーが付く。ルート `/` は今までどおり最新 1 件。stdio とパスワード未設定の公開は無認証のまま。
-- SQLite DB は既定で [src/dynamic_prompt/vocab.db](src/dynamic_prompt/vocab.db)。`DB_PATH` 環境変数で差し替え可能。
+- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。公開 HTTP でパスワードが設定済みのときだけ、その URL に一時キーが付く。ルート `/` は今までどおり最新 1 件。stdio とパスワード未設定の公開は無認証のまま。
+- SQLite DB は既定で [server/vocab.db](server/vocab.db)。`DB_PATH` 環境変数で差し替え可能。
 - **注意**: `fastmcp run <path>` でファイルパスを渡すとツールが二重登録されて 0 個になる。エントリーポイント `dynamic_prompt` を直接呼ぶこと。
 
 ### 2. リモート実行 (HTTP + OAuth)
@@ -102,15 +102,15 @@ curl -X POST https://<SERVICE_URL>/register \
 
 YAML を編集するだけで挙動を変えられる。
 
-| ファイル                                                                  | 内容                                                            |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| [prompts/user_config.yaml](src/dynamic_prompt/prompts/user_config.yaml)   | ユーザーの母語、復習までの待ち時間 (`memory_test_period_hours`) |
-| [prompts/app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml)     | 一度に取得する単語数、クイズサーバーのポート                    |
-| [prompts/instructions.yaml](src/dynamic_prompt/prompts/instructions.yaml) | AI に渡す指示テンプレート (`{variable}` プレースホルダ対応)     |
-| [prompts/languages/](src/dynamic_prompt/prompts/languages/)               | 言語ごとの教え方プロファイル。新しい言語は `<code>.yaml` を追加 |
+| ファイル                                               | 内容                                                            |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| [prompts/user_config.yaml](prompts/user_config.yaml)   | ユーザーの母語、復習までの待ち時間 (`memory_test_period_hours`) |
+| [prompts/app_config.yaml](prompts/app_config.yaml)     | 一度に取得する単語数、クイズサーバーのポート                    |
+| [prompts/instructions.yaml](prompts/instructions.yaml) | AI に渡す指示テンプレート (`{variable}` プレースホルダ対応)     |
+| [prompts/languages/](prompts/languages/)               | 言語ごとの教え方プロファイル。新しい言語は `<code>.yaml` を追加 |
 
 YAML を編集したら整合性チェックを走らせる。
 
 ```bash
-uv run --package dynamic_prompt python mcps/dynamic_prompt/src/dynamic_prompt/validate.py
+uv run --package dynamic_prompt python mcps/dynamic_prompt/server/validate.py
 ```

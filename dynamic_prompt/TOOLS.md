@@ -1,6 +1,6 @@
 # MCP ツール一覧
 
-dynamic_prompt が公開している 14 個の MCP ツールと、それらの呼び出し順・依存関係をまとめる。引数の細かい仕様は変わりやすいので、ここではツールの**役割**と**他ツールとの関係**だけを扱う。実際のシグネチャは [tools/](src/dynamic_prompt/tools/) 各モジュールの docstring を参照すること。
+dynamic_prompt が公開している 14 個の MCP ツールと、それらの呼び出し順・依存関係をまとめる。引数の細かい仕様は変わりやすいので、ここではツールの**役割**と**他ツールとの関係**だけを扱う。実際のシグネチャは [tools/](server/src/dynamic_prompt/tools/) 各モジュールの docstring を参照すること。
 
 ## カテゴリ別早見表
 
@@ -38,7 +38,7 @@ dynamic_prompt が公開している 14 個の MCP ツールと、それらの�
 
 ### `get_instruction(name)`
 
-YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instructions.yaml)) で定義された指示文を取得して AI に渡す。`init` / `general` などの instruction 名を引数に取る。
+YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定義された指示文を取得して AI に渡す。`init` / `general` などの instruction 名を引数に取る。
 
 - **役割**: AI に「今このセッションで何をすべきか」をユーザー設定 (母語など) や言語プロファイル (教え方ガイドなど) と一緒に渡す。
 - **依存**: `requires_language: true` の指示は `determine_language` 後でないと取得できない (例外メッセージで案内される)。
@@ -76,10 +76,10 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 
 ### `get_words()`
 
-復習対象の単語をランダムに取得する。返却件数は [app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) の `vocab_get_limit`。
+復習対象の単語をランダムに取得する。返却件数は [app_config.yaml](prompts/app_config.yaml) の `vocab_get_limit`。
 
 - **役割**: クイズ・復習のネタを AI に供給する。
-- **絞り込みルール**: `new` と `needs practice` は常に対象。`review` は `reviewed_at` から `memory_test_period_hours` ([user_config.yaml](src/dynamic_prompt/prompts/user_config.yaml)) 経過した単語のみ対象 (= 一度正解した単語は時間を置いて再出題)。
+- **絞り込みルール**: `new` と `needs practice` は常に対象。`review` は `reviewed_at` から `memory_test_period_hours` ([user_config.yaml](prompts/user_config.yaml)) 経過した単語のみ対象 (= 一度正解した単語は時間を置いて再出題)。
 - **連携先**: ここで得た単語を AI が `send_quiz` / `send_free_quiz` のネタにする。
 
 ### `answer_words(correct, incorrect)`
@@ -219,4 +219,4 @@ AI が物語生成タスク (instructions.yaml の story 系指示) で同じ話
 12. answer_words(correct=..., incorrect=...)  ← 状態遷移を反映
 ```
 
-この一連の流れはツールが直接強制しているわけではなく、`get_instruction` で返される指示文 ([instructions.yaml](src/dynamic_prompt/prompts/instructions.yaml)) が AI に守らせる前提になっている。
+この一連の流れはツールが直接強制しているわけではなく、`get_instruction` で返される指示文 ([instructions.yaml](prompts/instructions.yaml)) が AI に守らせる前提になっている。

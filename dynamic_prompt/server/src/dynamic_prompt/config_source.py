@@ -5,7 +5,7 @@
 
 - `gs://bucket/prefix/` で始まる場合 → GCSConfigSource
 - それ以外（パス文字列）または未設定 → LocalConfigSource (デフォルトは
-  パッケージ同梱の `prompts/` ディレクトリ)
+  パッケージルートの `prompts/` ディレクトリ)
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlparse
+
+from dynamic_prompt.package_root import package_root
 
 
 class ConfigSource(Protocol):
@@ -122,7 +124,12 @@ class GCSConfigSource:
 # ---------------------------------------------------------------------------
 
 
-DEFAULT_LOCAL_PROMPTS_DIR = Path(__file__).parent / "prompts"
+# 未設定時はパッケージルートの prompts/。この式は開かず、例外も出さない。
+# ルートが無いときは相対 Path だけ置く。PROMPTS_URI=gs:// のときはこのパスを読まない。
+_package_root = package_root()
+DEFAULT_LOCAL_PROMPTS_DIR = (
+    _package_root / "prompts" if _package_root is not None else Path("prompts")
+)
 
 
 def make_config_source(uri: str | None = None) -> ConfigSource:

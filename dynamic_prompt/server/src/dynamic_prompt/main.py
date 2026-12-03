@@ -2,18 +2,23 @@
 
 import logging
 import os
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleTokenVerifier
 from starlette.responses import JSONResponse
 
-# 環境変数を優先しつつ、mcps/dynamic_prompt/.env をフォールバックとして読み込む
+from dynamic_prompt.package_root import package_root
+
+# 環境変数を優先しつつ、パッケージルートの .env をフォールバックとして読み込む
 # (load_dotenv は既存の環境変数を上書きしない)。connection.py が import 時に
-# 環境変数 (DB_PATH 等) を参照するため、それより前に読み込む。
-# __file__ = mcps/dynamic_prompt/src/dynamic_prompt/main.py → parents[2] = mcps/dynamic_prompt
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+# 環境変数 (DB_PATH 等) を参照するため、package_root 以外より前に読み込む。
+# ルートが見つからない、または .env が無いときは読まない。
+_package_root = package_root()
+if _package_root is not None:
+    _env_file = _package_root / ".env"
+    if _env_file.is_file():
+        load_dotenv(_env_file)
 
 from dynamic_prompt.mcp import mcp  # noqa: E402
 from dynamic_prompt.repo import init_repo  # noqa: E402

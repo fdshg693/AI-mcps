@@ -1,6 +1,6 @@
 # `tests/` — pytest
 
-実行はアンブレラのルートで `uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/tests/ -v`。
+実行はアンブレラのルートで `uv run --package dynamic_prompt pytest mcps/dynamic_prompt/server/tests/ -v`。
 
 - `conftest.py` — 共有フィクスチャ
 - `test_repo_contract.py` — SQLite と Firestore の契約

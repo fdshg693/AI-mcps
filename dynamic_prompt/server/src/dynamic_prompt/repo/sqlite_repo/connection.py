@@ -9,8 +9,19 @@ import os
 import sqlite3
 from pathlib import Path
 
-# __file__ = repo/sqlite_repo/connection.py → parents[2] = dynamic_prompt/
-DB_PATH = Path(os.environ.get("DB_PATH", str(Path(__file__).parents[2] / "vocab.db")))
+from dynamic_prompt.package_root import package_root
+
+# 未設定時はパッケージルートの server/vocab.db（import パッケージの外）。
+# DB_PATH があるときは探索しない。ルートが無いときの失敗は未設定のときだけ。
+if "DB_PATH" in os.environ:
+    DB_PATH = Path(os.environ["DB_PATH"])
+else:
+    _package_root = package_root()
+    if _package_root is None:
+        raise RuntimeError(
+            "DB_PATH is unset and the package root (directory with pyproject.toml) was not found"
+        )
+    DB_PATH = _package_root / "server" / "vocab.db"
 
 
 def _connect_db() -> sqlite3.Connection:

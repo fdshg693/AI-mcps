@@ -7,19 +7,20 @@
 ```bash
 uv run --package dynamic_prompt dynamic_prompt                       # stdio。クイズ Web も起動（既定 http://127.0.0.1:8765）
 TRANSPORT=http PORT=8080 uv run --package dynamic_prompt dynamic_prompt  # HTTP（Cloud Run 等）
-uv run --package dynamic_prompt python mcps/dynamic_prompt/src/dynamic_prompt/validate.py
-uv run --package dynamic_prompt pytest mcps/dynamic_prompt/src/dynamic_prompt/tests/ -v
+uv run --package dynamic_prompt python mcps/dynamic_prompt/server/validate.py
+uv run --package dynamic_prompt pytest mcps/dynamic_prompt/server/tests/ -v
 ```
 
 `fastmcp run <file>` は `mcp` を二重生成してツールが 0 個になる。エントリポイント `dynamic_prompt` で起動する。YAML はローカルの `prompts/` か `PROMPTS_URI=gs://...`。ConfigStore は TTL キャッシュ（[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
 ## 直下
 
-- `src/dynamic_prompt/` — サーバー本体。ツール登録、設定、クイズ UI、リポジトリ
+- `server/` — MCP サーバーとクイズ Web。import パッケージは `server/src/dynamic_prompt/`。検証は `server/validate.py`、テストは `server/tests/`
 - `admin-web/` — Next.js の管理画面。ローカルは [admin-web/README.md](admin-web/README.md)、本番は [docs/INFRA.md](docs/INFRA.md)
+- `infra/` — Docker / Cloud Build / Terraform の定義。コマンドは置かない
+- `prompts/` — 挙動を決める YAML。未設定の `PROMPTS_URI` はここ
 - `docs/` — アーキテクチャ・スキーマ・インフラ（英語）
 - `Taskfile.yml` と `taskfiles/` — 手元とクラウド、MCP と管理 Web を分けたタスク。実行はパッケージルートで `task`
-- `infra/` — Docker / Cloud Build / Terraform の定義。コマンドは置かない
 - `README.md` — 人間向け概要（日本語）
 - `TOOLS.md` — ツールの役割と呼び出し順
 - `MERMAID.md` — サービス構成、認証境界、インフラ

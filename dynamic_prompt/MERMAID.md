@@ -260,7 +260,7 @@ flowchart TB
 | GCS を `/data` にマウント | `.fastmcp/`（OAuth のクライアント登録）、`_backup/` と `_archived/`（切替前の SQLite）                                                |
 | 手元の `vocab.db`         | `DATA_BACKEND` 未設定の SQLite。本番プロセスは開かない                                                                                |
 
-設定の読み込みは `PROMPTS_URI`。未設定ならパッケージ内の `prompts/`、`gs://` ならそのプレフィックス。TTL 切れで裏読みし、失敗した回は直前のキャッシュを出し続ける。`reload-config` と MCP ツール `reload_config` は TTL を待たずに読み直す。
+設定の読み込みは `PROMPTS_URI`。未設定ならパッケージルートの `prompts/`、`gs://` ならそのプレフィックス。TTL 切れで裏読みし、失敗した回は直前のキャッシュを出し続ける。`reload-config` と MCP ツール `reload_config` は TTL を待たずに読み直す。
 
 ## インフラ
 

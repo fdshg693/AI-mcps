@@ -10,7 +10,7 @@
 #   # 別シェルで
 #   $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8085"
 #   $env:GOOGLE_CLOUD_PROJECT="dynamic-prompt-mcp-test"
-#   uv run --project .. pytest ../src/dynamic_prompt/tests/test_repo_contract.py -v
+#   uv run --project .. pytest ../server/tests/test_repo_contract.py -v
 #   docker compose -f firestore-emulator.compose.yml down
 #
 # パッケージルートから `task local:firestore:up` / `task local:firestore:test` / `task local:firestore:down` でも操作できる。

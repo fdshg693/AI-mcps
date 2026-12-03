@@ -1,6 +1,6 @@
 # dynamic_prompt Repository Layer & Schema
 
-Covers `mcps/dynamic_prompt/src/dynamic_prompt/repo/` and `migrate_to_firestore.py`.
+Covers `mcps/dynamic_prompt/server/src/dynamic_prompt/repo/` and `migrate_to_firestore.py`.
 
 ## Repository abstraction
 
@@ -14,11 +14,11 @@ Data access is abstracted behind `repo/` (introduced in Phase 1). Callers (`tool
 | `repo/__init__.py`        | `init_repo(backend)` / `get_repo()`. Backend selected by `DATA_BACKEND` env (default `sqlite`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `migrate_to_firestore.py` | SQLite → Firestore migration (`python -m dynamic_prompt.migrate_to_firestore --source <db> --project <id> [--dry-run]`). 500-row batches, preserves original integer ids as document ids, sets counters to the max, verifies row counts post-write (exits 1 on mismatch)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
-**Firestore backend**: enable with `DATA_BACKEND=firestore`. Local verification: start `gcloud beta emulators firestore start --host-port=127.0.0.1:8085` (needs Java), set `FIRESTORE_EMULATOR_HOST`/`GOOGLE_CLOUD_PROJECT`, run `pytest src/dynamic_prompt/tests/test_repo_contract.py`.
+**Firestore backend**: enable with `DATA_BACKEND=firestore`. Local verification: start `gcloud beta emulators firestore start --host-port=127.0.0.1:8085` (needs Java), set `FIRESTORE_EMULATOR_HOST`/`GOOGLE_CLOUD_PROJECT`, run `pytest server/tests/test_repo_contract.py`.
 
 ## SQLite specifics
 
-WAL journaling (`vocab.db`). `DB_PATH` overridable via env (default `src/dynamic_prompt/vocab.db`). `init_db()` (= `vocab.init()`) runs schema creation + migrations once at server startup. Each tool call gets a fresh connection for thread safety (`_connect_db`).
+WAL journaling (`vocab.db`). `DB_PATH` overridable via env (default `server/vocab.db`). `init_db()` (= `vocab.init()`) runs schema creation + migrations once at server startup. Each tool call gets a fresh connection for thread safety (`_connect_db`).
 
 **Migration system**: `schema_version` table tracks the applied version. `_MIGRATIONS` is a list of `(version, description, func)`; `_migrate()` applies only unapplied versions in order (idempotent). To add one: define `_migration_NNN(db)` and append it to `_MIGRATIONS` with the next sequential version.
 

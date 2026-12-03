@@ -1,6 +1,6 @@
 # dynamic_prompt Architecture
 
-Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB layer (see [SCHEMA.md](SCHEMA.md)). Tool call semantics and call order are in [../TOOLS.md](../TOOLS.md); this file covers module wiring and request flow.
+Covers `mcps/dynamic_prompt/server/src/dynamic_prompt/` excluding the repository/DB layer (see [SCHEMA.md](SCHEMA.md)). Tool call semantics and call order are in [../TOOLS.md](../TOOLS.md); this file covers module wiring and request flow.
 
 ## Module structure
 
@@ -18,7 +18,7 @@ Covers `mcps/dynamic_prompt/src/dynamic_prompt/` excluding the repository/DB lay
 | `quiz_server.py`                    | Quiz routes, SSE, browser JSON, word-save API, and `static/` beside this file. Holds the queue, event loop, and active port. `quiz_routes()` is mounted by HTTP `main.py` before `Mount("/")`. Does not start a process or kill a listener                                                                                            |
 | `quiz_stdio.py`                     | stdio-only startup: port pool, stale-process kill, daemon thread, and atexit (`start_quiz_server` / `stop_quiz_server`). HTTP `main` does not import this module. Writes the queue, loop, and listen port through `quiz_server`                                                                                                       |
 | `static/quiz.html` / `.css` / `.js` | Quiz UI. `/` and `/q/{slug}` share the same files. While gated, the password field is shown only when `data-gate="password"`                                                                                                                                                                                                          |
-| `validate.py`                       | YAML configuration consistency checker                                                                                                                                                                                                                                                                                                |
+| `server/validate.py`                | YAML configuration consistency checker. Launched by file path, outside the import package                                                                                                                                                                                                                                             |
 
 `mcp.py` creates the single `FastMCP` instance. After `load_dotenv`, `main.py` imports it and side-effect-imports the `tools` package, which registers tools by importing `mcp` from `dynamic_prompt.mcp`. `init_repo()` runs at module level so repository init happens on every startup path.
 
@@ -74,13 +74,13 @@ Admin writes (set, update, revoke password, issue and revoke links) are the bear
 
 ## Configuration-driven design
 
-Behavior is driven by YAML under `src/dynamic_prompt/prompts/` (or GCS, see below): `user_config.yaml`, `app_config.yaml`, `instructions.yaml` (templates + declared variable scopes), `languages/*.yaml` (+ `_default.yaml` fallback).
+Behavior is driven by YAML under the package-root `prompts/` (or GCS, see below): `user_config.yaml`, `app_config.yaml`, `instructions.yaml` (templates + declared variable scopes), `languages/*.yaml` (+ `_default.yaml` fallback).
 
 **External storage (`PROMPTS_URI`)**: `config_source.py` abstracts local filesystem vs. GCS.
 
 | `PROMPTS_URI`        | Behavior                                                       |
 | -------------------- | -------------------------------------------------------------- |
-| unset (default)      | `LocalConfigSource` reads `src/dynamic_prompt/prompts/`        |
+| unset (default)      | `LocalConfigSource` reads the package-root `prompts/`          |
 | `/abs/path`          | `LocalConfigSource` reads that path                            |
 | `gs://bucket/prefix` | `GCSConfigSource` (google-cloud-storage SDK) reads that prefix |
 
@@ -88,7 +88,7 @@ Behavior is driven by YAML under `src/dynamic_prompt/prompts/` (or GCS, see belo
 
 **Admin reload**: `POST /admin/api/reload-config` with `Authorization: Bearer <MCP_ADMIN_TOKEN>` calls `config_store.reload()` and returns 202. A failed reload returns 500 with the error text. A missing or mismatched bearer returns 401. `X-User-Email` is logged when present and is not an authorization check. `GET /admin/api/health` returns 200 under the same bearer. Comparison uses `hmac.compare_digest`.
 
-Cloud Run sets `PROMPTS_URI=gs://${project_id}-dp-data/prompts`; upload via `task cloud:prompts:upload` (`gsutil rsync`, from the package root). `validate.py` is local-YAML-only, for pre-upload checks.
+Cloud Run sets `PROMPTS_URI=gs://${project_id}-dp-data/prompts`; upload via `task cloud:prompts:upload` (`gsutil rsync`, from the package root). `server/validate.py` is local-YAML-only, for pre-upload checks.
 
 **TTL cache**: `ConfigStore` checks TTL on every access and reloads in the background when expired (`CONFIG_TTL_SECONDS`, default 60s, `<=0` disables auto-refresh). A failed reload keeps serving the stale cache rather than crashing.
 
@@ -110,12 +110,12 @@ Instructions use `str.format_map()` with `{variable}` placeholders. Each instruc
 
 ## Adding a new language
 
-1. Create `src/dynamic_prompt/prompts/languages/<code>.yaml` following `en.yaml`/`fr.yaml`.
-2. Run `validate.py` to confirm fields match expectations.
+1. Create `prompts/languages/<code>.yaml` following `en.yaml`/`fr.yaml`.
+2. Run `server/validate.py` to confirm fields match expectations.
 
 ## Adding a new instruction
 
 1. Add an entry to `instructions.yaml` with `requires_language`, `variables` (group name → field list), and `template`.
 2. Ensure every `{placeholder}` maps to a field in the relevant dataclass.
 3. Escape literal `{`/`}` as `{{`/`}}` (`str.format_map()` would otherwise treat them as placeholders).
-4. Run `validate.py`.
+4. Run `server/validate.py`.

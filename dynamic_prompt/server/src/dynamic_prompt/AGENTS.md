@@ -1,6 +1,6 @@
 # `dynamic_prompt` パッケージ
 
-配線とリクエストの流れは [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。DB の中身は [docs/SCHEMA.md](../../docs/SCHEMA.md)。
+配線とリクエストの流れは [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md)。DB の中身は [docs/SCHEMA.md](../../../docs/SCHEMA.md)。
 
 - `mcp.py` — `FastMCP` インスタンス。入口と HTTP の組み立ては `main.py`
 - `main.py` — 入口。dotenv のあとで `tools` を登録する。stdio では `quiz_stdio.start_quiz_server` を呼ぶ。HTTP は `quiz_stdio` を import せず、管理ルートを `Mount("/")` より前に展開する
@@ -13,8 +13,7 @@
 - `session.py` — 現在の学習言語
 - `models.py` — frozen dataclass
 - `config.py` / `config_source.py` — YAML の読み込みと TTL キャッシュ。ローカルか GCS
-- `prompts/` — 挙動を決める YAML
-- `validate.py` — YAML の整合性チェック
-- `migrate_to_firestore.py` — SQLite から Firestore への移行
+- `migrate_to_firestore.py` — SQLite から Firestore への移行。パッケージ内に残し、`python -m dynamic_prompt.migrate_to_firestore`
 - `repo/` — バックエンド非依存のリポジトリ
-- `tests/` — pytest
+
+YAML はパッケージルートの `prompts/`。テストは `server/tests/`。検証スクリプトは `server/validate.py`。
