@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { formatTimestamp } from "@/lib/firestore-format";
-
 /** 管理画面に出してよい資格情報。ハッシュと平文は持たない。 */
 export const GATE_STATES = ["unset", "active", "revoked"] as const;
 
@@ -63,20 +61,6 @@ const revokedLinkSchema = z.object({
   slug: z.string().min(1),
   revoked: z.number().int().nonnegative(),
 });
-
-export type DocLike = { id: string; data: Record<string, unknown> };
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function textTime(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  }
-  return formatTimestamp(value);
-}
 
 export function gateExplanation(state: GateState): string {
   switch (state) {
@@ -150,38 +134,48 @@ export function publicError(body: unknown): { error: string } {
   return { error: errorCode(body) ?? "request_failed" };
 }
 
-/**
- * セッションと一時キーを全件受け取って、画面用の行にする。
- * `key_hash` や正答フィールドはコピーしない。複合クエリは呼び出し側で投げない。
- */
-export function quizRowsFromDocs(sessions: DocLike[], keys: DocLike[]): QuizRow[] {
-  const keysBySlug = new Map<string, QuizKeyView[]>();
-  for (const key of keys) {
-    const slug = text(key.data.slug);
-    if (!slug) continue;
-    const view: QuizKeyView = {
-      expiresAt: textTime(key.data.expires_at),
-      revoked: text(key.data.revoked_at).length > 0,
-    };
-    const list = keysBySlug.get(slug) ?? [];
-    list.push(view);
-    keysBySlug.set(slug, list);
-  }
+const quizKeySchema = z.object({
+  expires_at: z.string().nullable(),
+  revoked: z.boolean(),
+});
 
-  const rows: QuizRow[] = sessions.map((session) => {
-    const slug = text(session.data.slug);
-    const keyViews = slug ? (keysBySlug.get(slug) ?? []) : [];
-    keyViews.sort((a, b) => (b.expiresAt ?? "").localeCompare(a.expiresAt ?? ""));
+const quizItemSchema = z.object({
+  id: z.union([z.string().min(1), z.number().int()]),
+  lang: z.string(),
+  title: z.string(),
+  slug: z.string(),
+  created_at: z.string().nullable(),
+  keys: z.array(quizKeySchema),
+});
+
+function emptyToNull(value: string | null): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * 管理 API の一覧 JSON を画面用の行にする。
+ * 知っている列だけを残し、ハッシュと正答はコピーしない。
+ */
+export function parseQuizRows(body: unknown): QuizRow[] | null {
+  const parsed = z.array(quizItemSchema).safeParse(body);
+  if (!parsed.success) return null;
+  const rows: QuizRow[] = parsed.data.map((item) => {
+    const keys: QuizKeyView[] = item.keys.map((key) => ({
+      expiresAt: emptyToNull(key.expires_at),
+      revoked: key.revoked,
+    }));
+    keys.sort((a, b) => (b.expiresAt ?? "").localeCompare(a.expiresAt ?? ""));
     return {
-      id: session.id,
-      lang: text(session.data.lang),
-      title: text(session.data.title),
-      slug,
-      createdAt: textTime(session.data.created_at),
-      keys: keyViews,
+      id: String(item.id),
+      lang: item.lang,
+      title: item.title,
+      slug: item.slug,
+      createdAt: emptyToNull(item.created_at),
+      keys,
     };
   });
-
   rows.sort(
     (a, b) =>
       (b.createdAt ?? "").localeCompare(a.createdAt ?? "") ||

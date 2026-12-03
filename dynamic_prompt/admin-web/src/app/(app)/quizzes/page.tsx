@@ -32,9 +32,9 @@ export default async function QuizzesPage() {
   let rows: QuizRow[] | undefined;
   let listError: string | undefined;
   try {
-    rows = await listQuizzes();
+    rows = await listQuizzes(email);
   } catch (err) {
-    listError = err instanceof Error ? err.message : "Firestore に接続できません";
+    listError = explainStatusError(err);
   }
 
   return (
@@ -54,7 +54,7 @@ export default async function QuizzesPage() {
       </p>
       {listError || !rows ? (
         <article className="card">
-          <p className="bad">{listError ?? "Firestore に接続できません"}</p>
+          <p className="bad">{listError ?? "管理 API に接続できません"}</p>
         </article>
       ) : (
         <div className="card">

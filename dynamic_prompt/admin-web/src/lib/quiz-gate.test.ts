@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { proxyQuizGate } from "./quiz-gate";
+import { listQuizzes, proxyQuizGate } from "./quiz-gate";
 
 const env = {
   MCP_SERVICE_URL: "http://127.0.0.1:8080/",
@@ -69,5 +69,50 @@ describe("proxyQuizGate", () => {
     });
     assert.deepEqual(result, { status: 502, body: { error: "mcp_unreachable" } });
     assert.equal(JSON.stringify(result).includes("ECONNREFUSED"), false);
+  });
+});
+
+describe("listQuizzes", () => {
+  it("calls the quiz list with the bearer and does not return the token", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const rows = await listQuizzes("a@example.com", {
+      env,
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return new Response(
+          JSON.stringify([
+            {
+              id: 9,
+              lang: "fr",
+              title: "Newer",
+              slug: "slug-new",
+              created_at: "2024-06-01 00:00:00",
+              keys: [{ expires_at: "2024-06-02 00:00:00", revoked: false, key_hash: "deadbeef" }],
+            },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8080/admin/api/quizzes");
+    const headers = calls[0]?.init?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Bearer token-value");
+    assert.equal(headers["X-User-Email"], "a@example.com");
+    assert.equal(calls[0]?.init?.method, "GET");
+    assert.equal(JSON.stringify(rows).includes("token-value"), false);
+    assert.equal(JSON.stringify(rows).includes("deadbeef"), false);
+    assert.equal(JSON.stringify(rows).includes("key_hash"), false);
+    assert.deepEqual(rows, [
+      {
+        id: "9",
+        lang: "fr",
+        title: "Newer",
+        slug: "slug-new",
+        createdAt: "2024-06-01 00:00:00",
+        keys: [{ expiresAt: "2024-06-02 00:00:00", revoked: false }],
+      },
+    ]);
   });
 });

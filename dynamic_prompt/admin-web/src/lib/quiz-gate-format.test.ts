@@ -5,64 +5,54 @@ import {
   gateExplanation,
   parseGateStatus,
   parseIssuedLink,
+  parseQuizRows,
   passwordBody,
-  quizRowsFromDocs,
   slugBody,
 } from "./quiz-gate-format";
 
-describe("quizRowsFromDocs", () => {
-  it("joins keys in memory and drops hashes and answers", () => {
-    const rows = quizRowsFromDocs(
-      [
-        {
-          id: "2",
-          data: {
-            lang: "en",
-            title: "Older",
-            slug: "slug-old",
-            created_at: "2024-01-01 00:00:00",
-            password_hash: "scrypt$secret",
-            correct_index: 1,
-            model_answer: "hidden-answer",
-          },
-        },
-        {
-          id: "9",
-          data: {
-            lang: "fr",
-            title: "Newer",
-            slug: "slug-new",
-            created_at: { toDate: () => new Date(Date.UTC(2024, 5, 1, 0, 0, 0)) },
-          },
-        },
-      ],
-      [
-        {
-          id: "1",
-          data: {
-            slug: "slug-new",
-            key_hash: "deadbeef",
+describe("parseQuizRows", () => {
+  it("sorts the admin list and drops hashes and answers", () => {
+    const rows = parseQuizRows([
+      {
+        id: 2,
+        lang: "en",
+        title: "Older",
+        slug: "slug-old",
+        created_at: "2024-01-01 00:00:00",
+        password_hash: "scrypt$secret",
+        correct_index: 1,
+        model_answer: "hidden-answer",
+        keys: [],
+      },
+      {
+        id: 9,
+        lang: "fr",
+        title: "Newer",
+        slug: "slug-new",
+        created_at: "2024-06-01 00:00:00",
+        question_text: "hidden-question",
+        keys: [
+          {
             expires_at: "2024-06-02 00:00:00",
-            revoked_at: null,
+            revoked: false,
+            key_hash: "deadbeef",
           },
-        },
-        {
-          id: "2",
-          data: {
-            slug: "slug-new",
-            key_hash: "cafebabe",
+          {
             expires_at: "2024-06-03 00:00:00",
-            revoked_at: "2024-06-02 01:00:00",
+            revoked: true,
+            key_hash: "cafebabe",
           },
-        },
-      ],
-    );
+        ],
+      },
+    ]);
+    if (!rows) assert.fail("rows");
 
     const encoded = JSON.stringify(rows);
     assert.equal(encoded.includes("scrypt$secret"), false);
     assert.equal(encoded.includes("deadbeef"), false);
     assert.equal(encoded.includes("cafebabe"), false);
     assert.equal(encoded.includes("hidden-answer"), false);
+    assert.equal(encoded.includes("hidden-question"), false);
     assert.equal(encoded.includes("correct_index"), false);
     assert.equal(encoded.includes("key_hash"), false);
     assert.deepEqual(

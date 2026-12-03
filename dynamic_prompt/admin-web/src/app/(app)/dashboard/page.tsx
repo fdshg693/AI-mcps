@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
+import { auth } from "@/auth";
 import { getEnv } from "@/env";
-import { countByStatus } from "@/lib/firestore";
 import { serviceLinks } from "@/lib/service-links";
+import { countByStatus, vocabErrorMessage, type VocabStatusCounts } from "@/lib/vocab";
 import { STATUS_LABEL, VOCAB_STATUSES } from "@/lib/vocab-status";
 
 import { EndpointList } from "./endpoint-list";
@@ -10,13 +12,17 @@ import { EndpointList } from "./endpoint-list";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
+  const session = await auth();
+  const email = session?.user?.email;
+  if (!email) redirect("/login");
+
   const links = serviceLinks(getEnv());
-  let counts: Awaited<ReturnType<typeof countByStatus>> | undefined;
+  let counts: VocabStatusCounts | undefined;
   let countError: string | undefined;
   try {
-    counts = await countByStatus();
+    counts = await countByStatus(email);
   } catch (err) {
-    countError = err instanceof Error ? err.message : "Firestore に接続できません";
+    countError = vocabErrorMessage(err);
   }
 
   return (
@@ -25,7 +31,7 @@ export default async function DashboardPage() {
       <EndpointList links={links} />
       {countError || !counts ? (
         <article className="card">
-          <p className="bad">{countError ?? "Firestore に接続できません"}</p>
+          <p className="bad">{countError ?? "管理 API に接続できません"}</p>
         </article>
       ) : (
         <VocabCounts counts={counts} />
@@ -34,7 +40,7 @@ export default async function DashboardPage() {
   );
 }
 
-function VocabCounts({ counts }: { counts: Awaited<ReturnType<typeof countByStatus>> }) {
+function VocabCounts({ counts }: { counts: VocabStatusCounts }) {
   const total = counts.unlearned + counts.wrong + counts.memory_test + counts.other;
 
   return (
