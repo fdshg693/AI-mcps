@@ -122,7 +122,7 @@ Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia
 
 `task cloud:admin:build` reads `service_url`, `mcp_endpoint`, `admin_service_url`, and `image_repo` from the local Terraform state and passes them as image build args. The dashboard shows those four values. They are empty until the state has outputs, and they stay at the values from the last admin image build. Rebuild after a URL change. Secrets stay in Cloud Run env, not in the image.
 
-`task cloud:admin:deploy` builds that image and runs `cloud:terraform:apply`. Before apply, run `task cloud:terraform:plan` and confirm the diff is the admin service, its service account, and `iam_admin.tf`. The MCP service stays as it is (`max_instance_count = 1` is unchanged).
+`task cloud:admin:deploy` builds that image and runs `cloud:terraform:apply`. It does not update the MCP image. Before apply, run `task cloud:terraform:plan` and confirm the diff is the admin service, its service account, and `iam_admin.tf`. The MCP service stays as it is (`max_instance_count = 1` is unchanged). Publish the MCP image first, or in the same change. An admin web pointed at an MCP image without `GET /admin/api/vocab`, `PATCH` and `DELETE /admin/api/vocab/{id}`, and `GET /admin/api/quizzes` fails the vocabulary screen and the quiz list.
 
 ### Two applies
 
@@ -163,7 +163,7 @@ Do this only after `dynamic-prompt-admin` is deployed and an allowlisted account
 3. Issue a link from the same screen when a quiz should be opened. The raw key appears once, in that response. Reloading the list shows the slug, the expiry, and whether the key was revoked. It does not show the raw key again.
 4. Revoking the password raises the generation and invalidates cookies before they expire. Stopping one link revokes that slug's temporary keys and does not change the password.
 
-The admin web writes passwords and links only through the MCP admin API. It reads the quiz list from Firestore and does not write password hashes itself. Local `pnpm dev` still refuses to open Firestore unless `FIRESTORE_EMULATOR_HOST` is set.
+The admin web reads the quiz list and vocabulary through the MCP admin API, and writes passwords and links only through that API. It does not open Firestore and does not write password hashes. Local `pnpm dev` does not open Firestore. Vocabulary and the quiz list are whatever backend the MCP process is using. To see emulator data, start MCP with `DATA_BACKEND=firestore` and the same `FIRESTORE_EMULATOR_HOST`.
 
 ## Auth
 

@@ -2,7 +2,7 @@
 
 許可した Google アカウントだけが入れる管理画面です。ダッシュボード、語彙の編集と削除、GCS 上の YAML 編集ができます。ダッシュボードの接続先は、管理イメージをビルドしたときの `terraform output`（サービス、MCP、管理画面、コンテナイメージ）です。YAML を保存したあとに、MCP の `POST /admin/api/reload-config` を呼びます。
 
-ローカルの Firestore はエミュレータに向け、本番のプロジェクトへは書かないでください。本番の出し方は [docs/INFRA.md](../docs/INFRA.md) の Admin web です。
+ローカルでエミュレータのデータを見るには、MCP をそのエミュレータに向ける。管理画面は Firestore を開かない。本番のプロジェクトへは書かないでください。本番の出し方は [docs/INFRA.md](../docs/INFRA.md) の Admin web です。
 
 ## 準備
 
@@ -52,7 +52,7 @@ pnpm install
 pnpm dev
 ```
 
-ブラウザは `http://localhost:3000`。開発サーバ（`pnpm dev`）は `FIRESTORE_EMULATOR_HOST` が無いと Firestore を開かない。
+ブラウザは `http://localhost:3000`。開発サーバは Firestore を開かない。語彙とクイズ一覧は、MCP が見ているデータを出す。エミュレータに入れた語彙を見るには、上のとおり MCP をそのエミュレータに向ける。
 
 ## 確認
 
@@ -60,7 +60,7 @@ pnpm dev
 pnpm test
 ```
 
-許可メールはダッシュボードへ入れる。許可外はサインイン後に拒否される。壊れた YAML は 400 で、GCS には書かない。語彙の状態と文脈の変更、削除はエミュレータに残る。
+許可メールはダッシュボードへ入れる。許可外はサインイン後に拒否される。壊れた YAML は 400 で、GCS には書かない。語彙の状態と文脈の変更、削除は、MCP が見ているバックエンド（上の起動ならエミュレータ）に残る。
 
 本番（パッケージルートで `task cloud:admin:open`）でも同じ順で見る。
 
@@ -82,4 +82,4 @@ MCP は上の起動に加え、`QUIZ_COOKIE_SECRET` を入れる（`openssl rand
 4. 「失効する」で世代が上がり、古いクッキーでは問題 JSON が取れなくなる。
 5. 「リンクを止める」はそのスラッグの一時キーだけを止める。パスワードは変わらない。
 
-ローカルの `pnpm dev` はエミュレータ以外の Firestore を開かない。本番の Cloud Run と本番 Firestore には書かない。
+開発サーバは Firestore を開かない。語彙とクイズ一覧は、MCP が見ているデータを出す。本番の Cloud Run と本番の Firestore へ、この開発サーバから直接は書かない。

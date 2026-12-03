@@ -59,7 +59,7 @@ flowchart LR
   Quiz --> DB
 ```
 
-管理 Web を手元で動かすときは HTTP モードにする。Firestore はエミュレータ（`127.0.0.1:8085`）。`pnpm dev` は `FIRESTORE_EMULATOR_HOST` が無いと Firestore を開かない。手順は [admin-web/README.md](admin-web/README.md)。
+管理 Web を手元で動かすときは HTTP モードにする。語彙とクイズ一覧は MCP が見ているデータを出す。エミュレータの中身を見るには、MCP を `DATA_BACKEND=firestore` かつ `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085` で起動する。管理画面は Firestore を開かない。手順は [admin-web/README.md](admin-web/README.md)。
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,6 @@ flowchart LR
 
   AdminBrowser --> Admin
   Admin -->|"Bearer /admin/api"| MCP
-  Admin --> Emu
   MCP --> Emu
 ```
 
@@ -230,22 +229,21 @@ flowchart TB
   SignIn --> Vocab
   SignIn --> Yaml
   SignIn --> Quizzes
-  Vocab -->|"直接"| FS
-  Quizzes -->|"一覧の読み取り"| FS
-  Quizzes -->|"パスワードとリンク"| MCP
+  Vocab -->|"/admin/api/vocab"| MCP
+  Quizzes -->|"一覧とパスワードとリンク"| MCP
   Yaml --> GCS
   Yaml -->|"保存のあと reload-config"| MCP
   MCP --> FS
 ```
 
-ブラウザに `MCP_ADMIN_TOKEN` は渡さない。管理 Web のサーバーが Bearer を付けて MCP を呼ぶ。パスワードのハッシュを管理 Web が Firestore に書くことはない。書くのは MCP の管理 API。
+ブラウザに `MCP_ADMIN_TOKEN` は渡さない。管理 Web のサーバーが Bearer を付けて MCP を呼ぶ。パスワードのハッシュを管理 Web が Firestore に書くことはない。語彙とクイズ一覧も管理 API 経由で、管理画面は Firestore を開かない。
 
-| 画面           | 読み                         | 書き                                                       |
-| -------------- | ---------------------------- | ---------------------------------------------------------- |
-| 語彙           | Firestore `unknown_words`    | 同じコレクション。更新は `status` と `context`、ほか削除   |
-| プロンプト     | GCS `prompts/`               | 同じオブジェクト。成功後に `POST /admin/api/reload-config` |
-| クイズ         | Firestore のセッション一覧   | パスワードとリンクは `/admin/api/quiz-gate/*` だけ         |
-| ダッシュボード | イメージビルド時に焼いた URL | なし                                                       |
+| 画面           | 読み                                         | 書き                                                                     |
+| -------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
+| 語彙           | 管理 API `GET /admin/api/vocab`              | `PATCH` と `DELETE` の `/admin/api/vocab/{id}`。画面は `/api/vocab/[id]` |
+| プロンプト     | GCS `prompts/`                               | 同じオブジェクト。成功後に `POST /admin/api/reload-config`               |
+| クイズ         | 管理 API `GET /admin/api/quizzes`            | パスワードとリンクは `/admin/api/quiz-gate/*` だけ                       |
+| ダッシュボード | イメージビルド時に焼いた URL。件数は語彙一覧 | なし                                                                     |
 
 ダッシュボードの接続先（サービス URL、MCP、管理 Web、イメージ）は管理イメージをビルドしたときの terraform output。実行中の環境変数では更新されない。URL を変えたあとは管理イメージを作り直す。
 
@@ -287,7 +285,6 @@ flowchart TB
   AR --> Admin
   Bucket -->|"ボリューム /data"| MCP
   MCP --> FS
-  Admin --> FS
   Admin -->|"objectAdmin"| Bucket
   MCP --> OAuth
   Admin --> OAuth
