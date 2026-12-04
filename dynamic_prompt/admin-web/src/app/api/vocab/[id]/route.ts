@@ -64,7 +64,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (parsed.data.status !== undefined) patch.status = parsed.data.status;
   if (parsed.data.context !== undefined) patch.context = parsed.data.context;
   const result = await updateVocab(email, id, patch);
-  if (result.status === 200) {
+  if ("record" in result) {
     return NextResponse.json(result.record);
   }
   return browserError(result.status, result.error);
@@ -78,7 +78,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     return NextResponse.json({ error: "invalid id" }, { status: 400 });
   }
   const result = await deleteVocab(email, id);
-  if (result.status === 200) {
+  if (!("error" in result)) {
     return NextResponse.json({ status: "deleted" });
   }
   return browserError(result.status, result.error);
