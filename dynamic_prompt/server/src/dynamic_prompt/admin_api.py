@@ -89,6 +89,45 @@ async def reload_config(request: Request) -> JSONResponse:
     return JSONResponse({"status": "reloaded"}, status_code=202)
 
 
+async def validate_config(request: Request) -> JSONResponse:
+    """候補の上書きまたは削除を判定する。ストレージは変えない。"""
+    if not _authorized(request):
+        return _deny(request, "validate-config")
+    _log_request(request, "validate-config")
+    body = await _read_json(request)
+    if body is None:
+        return JSONResponse({"errors": ["JSON のオブジェクトが必要です"]}, status_code=400)
+    path = body.get("path")
+    if not isinstance(path, str) or not path.strip():
+        return JSONResponse({"errors": ["path が必要です"]}, status_code=400)
+    delete = body.get("delete", False)
+    if not isinstance(delete, bool):
+        return JSONResponse({"errors": ["delete は bool です"]}, status_code=400)
+    if delete and "content" in body:
+        return JSONResponse(
+            {"errors": ["delete と content は同時に指定できません"]},
+            status_code=400,
+        )
+    content: str | None = None
+    if not delete:
+        if "content" not in body:
+            return JSONResponse({"errors": ["content か delete が必要です"]}, status_code=400)
+        content = body.get("content")
+        if not isinstance(content, str):
+            return JSONResponse({"errors": ["content は文字列です"]}, status_code=400)
+    from dynamic_prompt.config import config_store
+    from dynamic_prompt.config_validate import validate_candidate
+
+    try:
+        errors = validate_candidate(config_store.source, path, content=content, delete=delete)
+    except Exception as exc:  # noqa: BLE001 — 呼び出し元へ理由を返す
+        logger.exception("admin validate-config failed")
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    if errors:
+        return JSONResponse({"errors": errors}, status_code=400)
+    return JSONResponse({"ok": True})
+
+
 def _deny(request: Request, action: str) -> JSONResponse:
     _log_request(request, f"{action} denied")
     return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -287,6 +326,7 @@ def build_admin_routes() -> list[Route]:
     return [
         Route("/admin/api/health", health, methods=["GET"]),
         Route("/admin/api/reload-config", reload_config, methods=["POST"]),
+        Route("/admin/api/validate-config", validate_config, methods=["POST"]),
         Route("/admin/api/quiz-gate", quiz_gate_state, methods=["GET"]),
         Route("/admin/api/quiz-gate/password", quiz_gate_set_password, methods=["POST"]),
         Route("/admin/api/quiz-gate/revoke", quiz_gate_revoke_password, methods=["POST"]),

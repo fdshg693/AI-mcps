@@ -13,6 +13,8 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/server/tests/ -v
 
 `fastmcp run <file>` は `mcp` を二重生成してツールが 0 個になる。エントリポイント `dynamic_prompt` で起動する。YAML はローカルの `prompts/` か `PROMPTS_URI=gs://...`。ConfigStore は TTL キャッシュ（[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
+編集後の検査は上の `server/validate.py`。見るのは手元の `prompts/` だけで、`PROMPTS_URI` があっても GCS は見ない。
+
 ## 直下
 
 - `server/` — MCP サーバーとクイズ Web。import パッケージは `server/src/dynamic_prompt/`。検証は `server/validate.py`、テストは `server/tests/`

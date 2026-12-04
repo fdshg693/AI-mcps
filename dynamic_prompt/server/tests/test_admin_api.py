@@ -142,6 +142,107 @@ class TestReloadConfig:
         assert response.json()["error"] == "yaml broken"
 
 
+class _MemorySource:
+    def __init__(self, files: dict[str, str]) -> None:
+        self.files = dict(files)
+        self.writes: list[str] = []
+
+    def read_text(self, relative_path: str) -> str:
+        return self.files[relative_path]
+
+    def write_text(self, relative_path: str, text: str) -> None:
+        self.writes.append(relative_path)
+
+    def list_yaml(self, subdir: str) -> list[str]:
+        prefix = subdir.strip("/") + "/"
+        return sorted(
+            path for path in self.files if path.startswith(prefix) and path.endswith(".yaml")
+        )
+
+
+def _valid_config_files() -> dict[str, str]:
+    return {
+        "user_config.yaml": "native_language: ja\nmemory_test_period_hours: 24\n",
+        "app_config.yaml": (
+            "vocab_get_limit: 5\nquiz_server_port: 8765\nquiz_server_port_pool_size: 3\n"
+        ),
+        "instructions.yaml": (
+            "init:\n"
+            "  description: start\n"
+            '  template: "Hello {native_language}"\n'
+            "  requires_language: false\n"
+            "  variables:\n"
+            "    user_config: [native_language]\n"
+        ),
+        "languages/_default.yaml": (
+            "code: _default\nlabel: Unknown\nuser_level: beginner\nteaching_guide: simple\n"
+        ),
+        "languages/en.yaml": (
+            "code: en\nlabel: English\nuser_level: native\nteaching_guide: explain\n"
+        ),
+    }
+
+
+class TestValidateConfig:
+    def test_missing_bearer_is_401(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.post(
+                    "/admin/api/validate-config", json={"path": "user_config.yaml"}
+                )
+
+        response = asyncio.run(_run())
+        assert response.status_code == 401
+
+    def test_invalid_is_400_and_does_not_write(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        source = _MemorySource(_valid_config_files())
+        before = dict(source.files)
+        monkeypatch.setattr("dynamic_prompt.config.config_store._source", source)
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.post(
+                    "/admin/api/validate-config",
+                    headers=_auth(),
+                    json={"path": "user_config.yaml", "content": "native_language: ja\n"},
+                )
+
+        response = asyncio.run(_run())
+        assert response.status_code == 400
+        errors = response.json()["errors"]
+        assert isinstance(errors, list)
+        assert errors
+        assert all(isinstance(item, str) for item in errors)
+        assert source.writes == []
+        assert source.files == before
+
+    def test_valid_is_200_and_does_not_write(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        source = _MemorySource(_valid_config_files())
+        before = dict(source.files)
+        monkeypatch.setattr("dynamic_prompt.config.config_store._source", source)
+        content = source.files["languages/en.yaml"]
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.post(
+                    "/admin/api/validate-config",
+                    headers=_auth(),
+                    json={"path": "languages/en.yaml", "content": content},
+                )
+
+        response = asyncio.run(_run())
+        assert response.status_code == 200
+        body = response.json()
+        assert body == {"ok": True}
+        assert "errors" not in body
+        assert source.writes == []
+        assert source.files == before
+
+
 def _auth(token: str = "secret") -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

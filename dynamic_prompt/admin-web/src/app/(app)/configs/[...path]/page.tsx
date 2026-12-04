@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 
-import { ConfigNotFoundError, readConfig } from "@/lib/gcs";
+import { languageCode, languageDraft } from "@/lib/config-guide";
 import { ConfigPathError, resolveConfigPath } from "@/lib/config-path";
+import { ConfigNotFoundError, readConfig } from "@/lib/gcs";
+import { canDeleteConfig } from "@/lib/save-config";
 
 import { YamlEditor } from "./yaml-editor";
 
@@ -23,11 +25,13 @@ export default async function ConfigEditorPage({
 
   let initial = "";
   let missing = false;
+  const code = languageCode(relative);
   try {
     initial = await readConfig(relative);
   } catch (err) {
     if (err instanceof ConfigNotFoundError) {
       missing = true;
+      if (code !== null) initial = languageDraft(code);
     } else {
       const message = err instanceof Error ? err.message : "GCS から読めません";
       return (
@@ -41,8 +45,14 @@ export default async function ConfigEditorPage({
 
   return (
     <section>
-      {missing ? <p className="note">まだオブジェクトがありません。保存すると作成します。</p> : null}
-      <YamlEditor path={relative} initial={initial} />
+      {missing ? (
+        <p className="note">
+          {code !== null
+            ? "まだオブジェクトがありません。必須項目を入れた初期文面です。保存すると作成します。"
+            : "まだオブジェクトがありません。保存すると作成します。"}
+        </p>
+      ) : null}
+      <YamlEditor path={relative} initial={initial} deletable={!missing && canDeleteConfig(relative)} />
     </section>
   );
 }

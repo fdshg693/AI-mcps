@@ -15,5 +15,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - `src/auth.ts` / `src/proxy.ts` — Google サインインと、`login`・`api/auth` 以外の保護
 - `src/lib/vocab.ts` — 語彙の一覧・更新・削除。管理 API を呼ぶ。Bearer はサーバだけ。更新は `status` と `context` だけ
 - `src/app/(app)/quizzes/` — クイズ入口。一覧も管理 API。パスワードとリンクの書き込みは `/api/quiz-gate` 経由で MCP の管理 API
-- `src/lib/gcs.ts` / `src/lib/mcp-client.ts` — YAML の保存と、保存後の reload。GCS は `gcs.ts` のまま
+- `src/lib/gcs.ts` / `src/lib/mcp-client.ts` / `src/lib/save-config.ts` — YAML の保存と削除。`POST /admin/api/validate-config` が 200 のときだけ `gcs.ts` が書く、または消す。GCS クライアントの置き場所は変えない。400 や検証不能では保存も削除もしない。検証済みのあとに reload が失敗しても、保存または削除の結果は成功のまま。直下 3 ファイルと `languages/_default.yaml` は削除しない。バケットだけにあるファイルは、次の `task cloud:prompts:upload`（`gsutil rsync -r -d`）で消える。このコマンドは変えない
+- `src/lib/config-guide.ts` — 一覧と編集画面の短い説明（意味、必須キー、削除可否）と、未作成言語の初期文面。長文の手順は `prompts/README.md`
 - ダッシュボードの接続先は `SERVICE_URL` / `MCP_ENDPOINT` / `ADMIN_SERVICE_URL` / `IMAGE_REPO`。イメージビルド時の terraform output。未設定なら「未設定」

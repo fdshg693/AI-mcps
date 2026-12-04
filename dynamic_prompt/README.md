@@ -109,6 +109,8 @@ YAML を編集するだけで挙動を変えられる。
 | [prompts/instructions.yaml](prompts/instructions.yaml) | AI に渡す指示テンプレート (`{variable}` プレースホルダ対応)     |
 | [prompts/languages/](prompts/languages/)               | 言語ごとの教え方プロファイル。新しい言語は `<code>.yaml` を追加 |
 
+ファイルの意味、必須項目、言語と指示の足し方、削除してよいファイルは [prompts/README.md](prompts/README.md)。
+
 YAML を編集したら整合性チェックを走らせる。
 
 ```bash

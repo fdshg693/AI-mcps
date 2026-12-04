@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --import tsx --test src/lib/allowlist.test.ts src/lib/config-path.test.ts src/lib/yaml-doc.test.ts src/lib/save-config.test.ts src/lib/service-links.test.ts src/lib/vocab.test.ts src/lib/quiz-gate-format.test.ts src/lib/quiz-gate.test.ts \"src/app/(app)/dashboard/endpoint-list.test.tsx\" \"src/app/(app)/quizzes/quizzes.test.tsx\""
+    "test": "node --import tsx --test src/lib/allowlist.test.ts src/lib/config-path.test.ts src/lib/config-guide.test.ts src/lib/yaml-doc.test.ts src/lib/save-config.test.ts src/lib/service-links.test.ts src/lib/vocab.test.ts src/lib/quiz-gate-format.test.ts src/lib/quiz-gate.test.ts \"src/app/(app)/configs/config-catalog.test.tsx\" \"src/app/(app)/dashboard/endpoint-list.test.tsx\" \"src/app/(app)/quizzes/quizzes.test.tsx\""
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",
