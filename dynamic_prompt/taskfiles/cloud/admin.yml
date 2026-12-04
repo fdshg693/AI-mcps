@@ -50,16 +50,21 @@ tasks:
 
   check:
     <<: *pkg
-    desc: 管理 Web の未認証疎通を確認する（login 200、画面はログインへ、API は 401）
+    desc: 管理 Web の未認証疎通を確認する（login・画面・API のどれも、アプリより前に IAP がサインインを求める）
     cmds:
       - |
         url=$(terraform -chdir=infra/terraform output -raw admin_service_url)
-        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/login")
-        test "$code" = "200"
-        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/dashboard")
-        test "$code" = "302" || test "$code" = "303" || test "$code" = "307" || test "$code" = "308"
-        code=$(curl -s -o /dev/null -w "%{http_code}" "$url/api/vocab/1")
-        test "$code" = "401"
+        for path in /login /dashboard /api/vocab/1; do
+          headers=$(curl -s -o /dev/null -D - "$url$path")
+          if ! printf '%s\n' "$headers" | grep -Eq '^HTTP/[0-9.]+ (302|401)'; then
+            echo "$path: expected IAP to ask for sign-in (302 or 401)"
+            exit 1
+          fi
+          if ! printf '%s\n' "$headers" | grep -qi '^x-goog-iap-generated-response:'; then
+            echo "$path: the response did not come from IAP"
+            exit 1
+          fi
+        done
 
   open:
     <<: *pkg

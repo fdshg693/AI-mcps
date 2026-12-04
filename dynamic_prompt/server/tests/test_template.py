@@ -15,9 +15,9 @@ from dynamic_prompt.tools.instruction import (
 @pytest.fixture(autouse=True)
 def reset_session():
     """各テストの前後にセッションをリセットする。"""
-    session._lang = None
+    session._outside_lang = None
     yield
-    session._lang = None
+    session._outside_lang = None
 
 
 @pytest.fixture(autouse=True)

@@ -28,6 +28,7 @@ describe("listVocab", () => {
                 status: "legacy",
                 reviewed_at: "2024-01-01 00:00:00",
                 created_at: "2024-01-02 00:00:00",
+                owner: "b@example.com",
                 password: "secret-value",
                 password_hash: "scrypt$secret",
               },
@@ -58,6 +59,7 @@ describe("listVocab", () => {
         status: "other",
         reviewedAt: "2024-01-01 00:00:00",
         createdAt: "2024-01-02 00:00:00",
+        owner: "b@example.com",
       },
     ]);
   });
@@ -117,6 +119,7 @@ describe("vocab writes", () => {
               status: "wrong",
               reviewed_at: null,
               created_at: "2024-01-02 00:00:00",
+              owner: "",
               password_hash: "scrypt$secret",
             }),
             { status: 200 },
@@ -142,6 +145,7 @@ describe("vocab writes", () => {
         status: "wrong",
         reviewedAt: null,
         createdAt: "2024-01-02 00:00:00",
+        owner: "",
       },
     });
   });

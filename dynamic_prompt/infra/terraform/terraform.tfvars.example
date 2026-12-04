@@ -2,6 +2,7 @@ project_id           = "your-gcp-project-id"
 google_client_id     = "your-google-client-id"
 google_client_secret = "your-google-client-secret"
 service_url          = "https://your-service-url"
+# 学習者。空にすると OAuth 有効な MCP は誰も入れない。増減はここを直して apply する。
 allowed_emails       = "user1@example.com,user2@example.com"
 mcp_admin_token      = "replace-with-openssl-rand-hex-32"
 quiz_cookie_secret   = "replace-with-openssl-rand-hex-32"
@@ -14,3 +15,7 @@ nextauth_secret            = "replace-with-openssl-rand-hex-32"
 admin_google_client_id     = "your-admin-google-client-id"
 admin_google_client_secret = "your-admin-google-client-secret"
 admin_service_url          = "https://dynamic-prompt-admin-PROJECT_NUMBER.asia-northeast1.run.app"
+# 管理者 1 人。許可リストとは別。管理 Web の IAP メンバーと、MCP と管理 Web の ADMIN_EMAIL。
+# IAP 用のカスタム OAuth クライアントは、組織の無いプロジェクトでは Console で一度作る。
+# クライアント ID とシークレットは Terraform の変数にしない（このファイルには書かない）。
+admin_email                = "admin@example.com"

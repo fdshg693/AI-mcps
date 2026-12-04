@@ -1,11 +1,12 @@
 """指示文の変数解決と、言語設定・指示取得・設定再読み込み。"""
 
+import os
 from dataclasses import asdict
 
 from dynamic_prompt.config import config_store
 from dynamic_prompt.mcp import mcp
 from dynamic_prompt.models import Language
-from dynamic_prompt.session import session
+from dynamic_prompt.session import caller_email, session
 
 
 def _resolve_user_config_vars() -> dict[str, str]:
@@ -96,8 +97,15 @@ def reload_config() -> str:
     from the configured source (local filesystem or GCS bucket). Use this after editing
     the external YAML files to apply changes immediately without restarting the server.
     TTL-based auto-refresh also exists, but this tool forces an instant reload.
+    Only the administrator can run this on a server with Google sign-in.
     """
     from datetime import datetime
+
+    email = caller_email()
+    if email:
+        admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+        if not admin_email or email != admin_email:
+            return "reload_config is restricted to the administrator."
 
     config_store.reload()
     return (

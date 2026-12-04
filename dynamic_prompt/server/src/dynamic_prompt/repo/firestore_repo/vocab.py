@@ -12,15 +12,17 @@ from dynamic_prompt.repo.base import (
     STATUS_WRONG,
     admin_vocab_row,
     admin_vocab_updates,
+    normalize_owner,
+    stored_owner_matches,
 )
-from dynamic_prompt.repo.firestore_repo.support import _WORDS, _to_iso
+from dynamic_prompt.repo.firestore_repo.support import _WORDS, _doc_part, _to_iso
 
 logger = logging.getLogger(__name__)
 
 
-def _word_doc_id(lang: str, word: str) -> str:
-    """``unknown_words`` の自然ID。"""
-    return f"{lang}__{word}"
+def _word_doc_id(owner: str, lang: str, word: str) -> str:
+    """所有者を含む文書 ID。旧 ``{lang}__{word}`` とは別文書になる。"""
+    return f"v2__{_doc_part(owner)}__{_doc_part(lang)}__{_doc_part(word)}"
 
 
 class FirestoreVocabRepo:
@@ -33,20 +35,22 @@ class FirestoreVocabRepo:
         # Firestore はスキーマレス。接続確認のみ。
         logger.info("Firestore backend initialized (project=%s)", self._client.project)
 
-    def save_words(self, lang: str, words: list[str], context: str = "") -> list[str]:
+    def save_words(
+        self, lang: str, words: list[str], context: str = "", owner: str = ""
+    ) -> list[str]:
         """単語を保存し、保存された (正規化済み) 単語のリストを返す。
 
         既存の単語はコンテキストのみ更新し、ステータス・created_at は保持する。
-        SQLite の ``ON CONFLICT(lang, word) DO UPDATE SET context = COALESCE(...)``
-        と同じ挙動。
+        同じ所有者の新しい文書 ID だけを書く。旧 ``{lang}__{word}`` は上書きしない。
         """
+        owner = normalize_owner(owner)
         ctx = context.strip()
         saved: list[str] = []
         for word in words:
             w = word.strip().lower()
             if not w:
                 continue
-            ref = self._client.collection(_WORDS).document(_word_doc_id(lang, w))
+            ref = self._client.collection(_WORDS).document(_word_doc_id(owner, lang, w))
             snap = ref.get()
             if snap.exists:
                 # 既存: コンテキストが与えられた時だけ更新。status は保持。
@@ -61,25 +65,32 @@ class FirestoreVocabRepo:
                         "status": STATUS_UNLEARNED,
                         "reviewed_at": None,
                         "created_at": firestore.SERVER_TIMESTAMP,
+                        "owner": owner,
                     }
                 )
             saved.append(w)
         return saved
 
-    def get_review_pool(self, lang: str, limit: int, memory_test_period_hours: int) -> list[dict]:
+    def get_review_pool(
+        self, lang: str, limit: int, memory_test_period_hours: int, owner: str = ""
+    ) -> list[dict]:
         """復習対象の単語をランダムに返す。
 
         ``unlearned`` / ``wrong`` は常に対象。``memory_test`` は ``reviewed_at`` から
         ``memory_test_period_hours`` 時間経過したものだけ含める。各要素は
-        ``word`` / ``context`` / ``status``。
+        ``word`` / ``context`` / ``status``。所有者は ``owner`` だけ。
+        言語の単一フィールドで読み、所有者は Python で絞る。複合インデックスは足さない。
         """
+        owner = normalize_owner(owner)
         cutoff = datetime.now(timezone.utc) - timedelta(hours=memory_test_period_hours)
         query = self._client.collection(_WORDS).where(
             filter=firestore.FieldFilter("lang", "==", lang)
         )
         pool: list[dict] = []
         for snap in query.stream():
-            d = snap.to_dict()
+            d = snap.to_dict() or {}
+            if not stored_owner_matches(d.get("owner"), owner):
+                continue
             status = d.get("status")
             if status in (STATUS_UNLEARNED, STATUS_WRONG):
                 pass
@@ -129,21 +140,25 @@ class FirestoreVocabRepo:
             status=data.get("status") or "",
             reviewed_at=_to_iso(data.get("reviewed_at")),
             created_at=_to_iso(data.get("created_at")),
+            owner=data.get("owner") or "",
         )
 
-    def process_answers(self, lang: str, correct: list[str], incorrect: list[str]) -> list[str]:
+    def process_answers(
+        self, lang: str, correct: list[str], incorrect: list[str], owner: str = ""
+    ) -> list[str]:
         """正答・誤答にステータス遷移を適用し、結果メッセージのリストを返す。"""
+        owner = normalize_owner(owner)
         results: list[str] = []
         for w in correct:
-            results.append(self._process_answer(lang, w, True))
+            results.append(self._process_answer(lang, w, True, owner))
         for w in incorrect:
-            results.append(self._process_answer(lang, w, False))
+            results.append(self._process_answer(lang, w, False, owner))
         return results
 
-    def _process_answer(self, lang: str, word: str, is_correct: bool) -> str:
+    def _process_answer(self, lang: str, word: str, is_correct: bool, owner: str) -> str:
         w = word.strip().lower()
         label = word.strip()
-        ref = self._client.collection(_WORDS).document(_word_doc_id(lang, w))
+        ref = self._client.collection(_WORDS).document(_word_doc_id(owner, lang, w))
         snap = ref.get()
         if not snap.exists:
             return f"'{label}': not found"

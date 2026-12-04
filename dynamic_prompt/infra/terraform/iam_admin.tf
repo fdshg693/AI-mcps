@@ -1,9 +1,26 @@
-resource "google_cloud_run_v2_service_iam_member" "admin_public" {
+data "google_project" "current" {
+  project_id = var.project_id
+}
+
+# ブラウザは IAP 経由。allUsers の invoker は付けない。MCP の allUsers は iam.tf のまま。
+resource "google_cloud_run_v2_service_iam_member" "admin_iap_invoker" {
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_service.admin.name
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-iap.iam.gserviceaccount.com"
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_iap_web_cloud_run_service_iam_member" "admin" {
+  project                = var.project_id
+  location               = var.region
+  cloud_run_service_name = google_cloud_run_v2_service.admin.name
+  role                   = "roles/iap.httpsResourceAccessor"
+  member                 = "user:${var.admin_email}"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "admin_datastore_user" {

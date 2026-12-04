@@ -59,6 +59,10 @@ resource "google_cloud_run_v2_service" "app" {
         value = var.allowed_emails
       }
       env {
+        name  = "ADMIN_EMAIL"
+        value = var.admin_email
+      }
+      env {
         name  = "FASTMCP_HOME"
         value = "/data/.fastmcp"
       }

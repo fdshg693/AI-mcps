@@ -48,7 +48,7 @@ _TABLES = (
     "story_topics",
     "schema_version",
     "quiz_temp_keys",
-    "quiz_gate_credential",
+    "quiz_gate_credentials",
 )
 
 

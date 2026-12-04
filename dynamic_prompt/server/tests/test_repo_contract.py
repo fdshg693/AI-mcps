@@ -31,7 +31,6 @@ def _clear_firestore() -> None:
     from dynamic_prompt.repo.firestore_repo.support import (
         _COUNTERS,
         _GATE,
-        _GATE_DOC,
         _SESSIONS,
         _TEMP_KEYS,
         _TOPICS,
@@ -39,10 +38,9 @@ def _clear_firestore() -> None:
     )
 
     client = build_firestore_repo().vocab._client
-    for coll_name in (_WORDS, _TOPICS, _COUNTERS, _TEMP_KEYS):
+    for coll_name in (_WORDS, _TOPICS, _COUNTERS, _TEMP_KEYS, _GATE):
         for doc in client.collection(coll_name).list_documents():
             doc.delete()
-    client.collection(_GATE).document(_GATE_DOC).delete()
     for doc in client.collection(_SESSIONS).list_documents():
         for sub in doc.collections():
             for q in sub.list_documents():
@@ -65,7 +63,7 @@ def repo(request):
                 "unknown_words",
                 "story_topics",
                 "quiz_temp_keys",
-                "quiz_gate_credential",
+                "quiz_gate_credentials",
             ):
                 db.execute(f"DELETE FROM {table}")
     else:
@@ -137,7 +135,9 @@ class TestVocab:
             "status",
             "reviewed_at",
             "created_at",
+            "owner",
         }
+        assert row["owner"] == ""
         assert isinstance(row["id"], str) and row["id"]
         assert row["lang"] == "En"
         assert row["word"] == "apple"
@@ -163,6 +163,54 @@ class TestVocab:
         assert repo.vocab.delete_for_admin("missing-word") is False
         assert repo.vocab.delete_for_admin(row["id"]) is True
         assert repo.vocab.list_for_admin() == []
+
+    def test_same_word_does_not_cross_owners(self, repo):
+        repo.vocab.save_words("en", ["apple"], context="mine")
+        repo.vocab.save_words("en", ["Apple"], context="theirs", owner="B@Example.com")
+        mine = repo.vocab.get_review_pool("en", limit=10, memory_test_period_hours=24)
+        theirs = repo.vocab.get_review_pool(
+            "en", limit=10, memory_test_period_hours=24, owner="b@example.com"
+        )
+        assert [(p["word"], p["context"], p["status"]) for p in mine] == [
+            ("apple", "mine", "unlearned")
+        ]
+        assert [(p["word"], p["context"]) for p in theirs] == [("apple", "theirs")]
+        repo.vocab.process_answers("en", [], ["apple"], owner="b@example.com")
+        mine_again = repo.vocab.get_review_pool("en", limit=10, memory_test_period_hours=24)
+        assert mine_again[0]["status"] == "unlearned"
+        theirs_again = repo.vocab.get_review_pool(
+            "en", limit=10, memory_test_period_hours=24, owner="b@example.com"
+        )
+        assert theirs_again[0]["status"] == "wrong"
+        assert {row["owner"] for row in repo.vocab.list_for_admin()} == {"", "b@example.com"}
+
+    def test_legacy_firestore_word_is_left_in_place(self, repo):
+        from dynamic_prompt.repo.firestore_repo.support import _WORDS
+        from dynamic_prompt.repo.firestore_repo.vocab import FirestoreVocabRepo, _word_doc_id
+
+        if not isinstance(repo.vocab, FirestoreVocabRepo):
+            return
+        legacy_id = "en__apple"
+        repo.vocab._client.collection(_WORDS).document(legacy_id).set(
+            {
+                "lang": "en",
+                "word": "apple",
+                "context": "legacy",
+                "status": "unlearned",
+            }
+        )
+        repo.vocab.save_words("en", ["apple"], context="fresh")
+        legacy = repo.vocab._client.collection(_WORDS).document(legacy_id).get().to_dict()
+        assert legacy["context"] == "legacy"
+        fresh_id = _word_doc_id("", "en", "apple")
+        assert fresh_id != legacy_id
+        fresh = repo.vocab._client.collection(_WORDS).document(fresh_id).get().to_dict()
+        assert fresh["context"] == "fresh"
+        assert fresh["owner"] == ""
+        pool = repo.vocab.get_review_pool("en", limit=10, memory_test_period_hours=24)
+        assert [p["context"] for p in pool] == ["fresh"]
+        listed = [row for row in repo.vocab.list_for_admin() if row["word"] == "apple"]
+        assert len(listed) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +302,36 @@ class TestQuizMc:
         assert got_a["questions"][0]["question"] != got_b["questions"][0]["question"]
         assert repo.quiz.get_by_slug("missing-slug") is None
 
+    def test_quiz_reads_stay_inside_owner(self, repo):
+        mine = repo.quiz.create_session(
+            "en",
+            "Mine",
+            [{"question": "Q", "choices": ["A"], "correct_index": 0}],
+            slug="slug-mine",
+        )
+        theirs = repo.quiz.create_session(
+            "en",
+            "Theirs",
+            [{"question": "Q2", "choices": ["B"], "correct_index": 0}],
+            slug="slug-theirs",
+            owner="b@example.com",
+        )
+        assert repo.quiz.get_pending()["session_id"] == mine
+        assert repo.quiz.get_pending(owner="b@example.com")["session_id"] == theirs
+        assert repo.quiz.get_by_slug("slug-theirs") is None
+        assert repo.quiz.get_by_slug("slug-theirs", owner="b@example.com")["title"] == "Theirs"
+        assert repo.quiz.session_slug(theirs) is None
+        assert repo.quiz.session_slug(theirs, owner="B@Example.com") == "slug-theirs"
+        assert repo.quiz.submit_answers(theirs, [0])["total_count"] == 0
+        assert repo.quiz.get_pending(owner="b@example.com")["session_id"] == theirs
+        repo.quiz.submit_answers(theirs, [0], owner="b@example.com")
+        assert repo.quiz.get_recent_results("en") == []
+        assert repo.quiz.get_recent_results("en", owner="b@example.com")[0]["session_id"] == theirs
+        assert {row["owner"] for row in repo.quiz.list_session_summaries()} == {
+            "",
+            "b@example.com",
+        }
+
     def test_admin_list_omits_questions_and_key_hash(self, repo):
         sid = repo.quiz.create_session(
             "ja",
@@ -282,6 +360,7 @@ class TestQuizMc:
                 "title": "Secret title",
                 "slug": "slug-admin",
                 "created_at": summaries[0]["created_at"],
+                "owner": "",
             }
         ]
         assert isinstance(summaries[0]["id"], int)
@@ -327,6 +406,17 @@ class TestQuizMc:
                 "id": 4242,
                 "lang": "en",
                 "title": "Legacy",
+                "owner": "",
+                "submitted_at": None,
+                "scored_at": None,
+            }
+        )
+        repo.quiz._client.collection(_SESSIONS).document("4243").set(
+            {
+                "id": 4243,
+                "lang": "en",
+                "title": "No owner field",
+                "slug": "slug-no-owner",
                 "submitted_at": None,
                 "scored_at": None,
             }
@@ -337,6 +427,8 @@ class TestQuizMc:
         got = repo.quiz.get_by_slug(slug)
         assert got["session_id"] == 4242
         assert got["title"] == "Legacy"
+        assert repo.quiz.get_by_slug("slug-no-owner") is None
+        assert repo.quiz.get_pending()["session_id"] != 4243
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +502,14 @@ class TestTopic:
     def test_empty(self, repo):
         assert repo.topic.list_recent("en") == []
 
+    def test_topics_do_not_cross_owners(self, repo):
+        repo.topic.save_topic("en", "mine", "")
+        repo.topic.save_topic("en", "theirs", "", owner="b@example.com")
+        assert [t["topic"] for t in repo.topic.list_recent("en")] == ["mine"]
+        assert [t["topic"] for t in repo.topic.list_recent("en", owner="b@example.com")] == [
+            "theirs"
+        ]
+
 
 # ---------------------------------------------------------------------------
 # Quiz gate (credential, temporary keys, failure count)
@@ -465,6 +565,49 @@ class TestQuizAccess:
         assert cleared.locked_until is None
         assert cleared.generation == 1
         assert cleared.password_hash == "hash-1"
+
+    def test_credentials_are_per_owner(self, repo):
+        repo.gate.set_password_hash("hash-a", "2026-01-01 00:00:00", owner="A@Example.com")
+        repo.gate.set_password_hash("hash-a2", "2026-01-02 00:00:00", owner="a@example.com")
+        repo.gate.set_password_hash("hash-b", "2026-01-01 00:00:00", owner="b@example.com")
+        repo.gate.record_failure(lambda count: None, owner="b@example.com")
+
+        alice = repo.gate.get_credential("a@example.com")
+        assert alice.owner == "a@example.com"
+        assert alice.generation == 2
+        assert alice.password_hash == "hash-a2"
+        assert alice.failure_count == 0
+        bob = repo.gate.get_credential("b@example.com")
+        assert bob.generation == 1
+        assert bob.failure_count == 1
+        empty = repo.gate.get_credential()
+        assert empty.owner == ""
+        assert empty.generation == 0
+        assert empty.password_hash is None
+
+        repo.gate.revoke_password("2026-01-03 00:00:00", owner="b@example.com")
+        assert repo.gate.get_credential("a@example.com").password_hash == "hash-a2"
+        listed = [(cred.owner, cred.generation) for cred in repo.gate.list_credentials()]
+        assert listed == [("a@example.com", 2), ("b@example.com", 2)]
+
+    def test_slug_owner_ignores_the_caller(self, repo):
+        repo.quiz.create_session(
+            "en",
+            "T",
+            [{"question": "Q", "choices": ["A", "B"], "correct_index": 0}],
+            slug="slug-owned",
+            owner="A@Example.com",
+        )
+        repo.quiz.create_session(
+            "en",
+            "T",
+            [{"question": "Q", "choices": ["A", "B"], "correct_index": 0}],
+            slug="slug-local",
+        )
+        assert repo.quiz.slug_owner("slug-owned") == "a@example.com"
+        assert repo.quiz.slug_owner("slug-local") == ""
+        assert repo.quiz.slug_owner("missing") is None
+        assert repo.quiz.slug_owner("") is None
 
     def test_temp_key_stores_hash_and_revoke_stops_slug(self, repo):
         kept = repo.gate.add_temp_key(

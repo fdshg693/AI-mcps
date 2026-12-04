@@ -2,7 +2,7 @@
 
 コマンドはパッケージルートの [Taskfile.yml](../Taskfile.yml)（`task`）。このディレクトリは Docker / Cloud Build / Terraform の定義だけ。詳細は [docs/INFRA.md](../docs/INFRA.md)。Docker のビルドコンテキストは `mcps/` のルート（アンブレラのルートにしない）。
 
-GCP の project は `terraform/terraform.tfvars` の `project_id`（Taskfile は `GCP_PROJECT_ID` で上書き可）、region は `asia-northeast1`。MCP の Cloud Run は `max_instance_count = 1`（`FASTMCP_HOME` が GCS マウント上にある。変えない）。管理 Web は別サービス `dynamic-prompt-admin`（最大 5）。語彙・クイズ・話題は Firestore（`DATA_BACKEND=firestore`）。GCS の `/data` は FastMCP のホーム、プロンプト、退避した SQLite。認証は FastMCP `GoogleProvider`（OAuth 2.1、`/mcp` のみ）。管理 Web の認可はアプリの許可リスト。`terraform.tfvars` と state は gitignore。GCS バケットは `prevent_destroy`。
+GCP の project は `terraform/terraform.tfvars` の `project_id`（Taskfile は `GCP_PROJECT_ID` で上書き可）、region は `asia-northeast1`。MCP の Cloud Run は `max_instance_count = 1`（`FASTMCP_HOME` が GCS マウント上にある。変えない）。管理 Web は別サービス `dynamic-prompt-admin`（最大 5）。語彙・クイズ・話題は Firestore（`DATA_BACKEND=firestore`）。GCS の `/data` は FastMCP のホーム、プロンプト、退避した SQLite。認証は FastMCP `GoogleProvider`（OAuth 2.1、`/mcp` のみ）。管理 Web の本番は IAP と `ADMIN_EMAIL`。許可リストでは判定しない。MCP の `allUsers` は残す。`terraform.tfvars` と state は gitignore。GCS バケットは `prevent_destroy`。
 
 新しいプロジェクトへの初回は `task cloud:mcp:deploy` だけでは通らない。順序は [docs/INFRA.md の First deployment](../docs/INFRA.md#first-deployment-to-a-new-project)。GCP を呼ぶタスクは `--project` に Taskfile が解決した project id を付ける（gcloud の既定プロジェクトに向けない）。
 

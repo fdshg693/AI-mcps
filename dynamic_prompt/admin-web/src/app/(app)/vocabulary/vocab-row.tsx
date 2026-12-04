@@ -50,6 +50,7 @@ export function VocabRow({ row }: { row: VocabRecord }) {
   return (
     <tr>
       <td>{row.lang}</td>
+      <td>{row.owner || "（なし）"}</td>
       <td>
         <div>{row.word}</div>
         <div className="note">{row.createdAt ?? ""}</div>

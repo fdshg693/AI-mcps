@@ -250,3 +250,96 @@ class TestMigration004:
         assert len(set(slugs)) == 2
         assert _column_exists(db, "quiz_sessions", "slug") is True
         db.close()
+
+
+class TestMigration006:
+    def test_adds_blank_owner_and_keeps_existing_rows(self):
+        db = _fresh_db()
+        db.execute(
+            "CREATE TABLE unknown_words ("
+            "id INTEGER PRIMARY KEY, lang TEXT NOT NULL, word TEXT NOT NULL, "
+            "context TEXT, status TEXT NOT NULL DEFAULT 'unlearned', "
+            "reviewed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), "
+            "UNIQUE(lang, word))"
+        )
+        db.execute("INSERT INTO unknown_words (lang, word, status) VALUES ('en', 'apple', 'wrong')")
+        db.execute(
+            "CREATE TABLE quiz_sessions ("
+            "id INTEGER PRIMARY KEY, lang TEXT, title TEXT, slug TEXT, created_at TEXT)"
+        )
+        db.execute("INSERT INTO quiz_sessions (id, lang, title, slug) VALUES (1, 'en', 'T', 's')")
+        db.execute(
+            "CREATE TABLE story_topics ("
+            "id INTEGER PRIMARY KEY, lang TEXT, topic TEXT, summary TEXT, created_at TEXT)"
+        )
+        db.execute("INSERT INTO story_topics (id, lang, topic, summary) VALUES (1, 'en', 't', 's')")
+        _migrate(db)
+        word = db.execute("SELECT word, status, owner FROM unknown_words").fetchone()
+        assert word == ("apple", "wrong", "")
+        db.execute(
+            "INSERT INTO unknown_words (lang, word, owner, status) "
+            "VALUES ('en', 'apple', 'a@b.c', 'unlearned')"
+        )
+        try:
+            db.execute(
+                "INSERT INTO unknown_words (lang, word, owner, status) "
+                "VALUES ('en', 'apple', '', 'unlearned')"
+            )
+            raise AssertionError("duplicate empty owner should fail")
+        except sqlite3.IntegrityError:
+            pass
+        assert db.execute("SELECT owner FROM quiz_sessions").fetchone()[0] == ""
+        assert db.execute("SELECT owner FROM story_topics").fetchone()[0] == ""
+        assert db.execute("SELECT slug FROM quiz_sessions").fetchone()[0] == "s"
+        db.close()
+
+    def test_word_doc_id_does_not_reuse_legacy_id(self):
+        from dynamic_prompt.migrate_to_firestore import _word_payload
+        from dynamic_prompt.repo.firestore_repo.vocab import _word_doc_id
+
+        legacy = "en__apple"
+        assert _word_doc_id("", "en", "apple") != legacy
+        assert _word_doc_id("a@example.com", "en", "apple") != legacy
+        assert _word_doc_id("", "en", "apple") != _word_doc_id("a@example.com", "en", "apple")
+        blank = _word_payload(
+            {"lang": "en", "word": "apple", "context": None, "status": "unlearned"}, ""
+        )
+        named = _word_payload(
+            {"lang": "en", "word": "apple", "context": None, "status": "unlearned"},
+            "A@Example.com",
+        )
+        assert blank["owner"] == ""
+        assert named["owner"] == "a@example.com"
+
+
+class TestMigration007:
+    def test_moves_the_single_credential_row_to_the_empty_owner(self):
+        db = _fresh_db()
+        db.execute(
+            "CREATE TABLE schema_version ("
+            "version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT)"
+        )
+        for version, description, _ in _MIGRATIONS:
+            if version <= 6:
+                db.execute(
+                    "INSERT INTO schema_version (version, description) VALUES (?, ?)",
+                    (version, description),
+                )
+        db.execute(
+            "CREATE TABLE quiz_gate_credential ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT, "
+            "generation INTEGER NOT NULL DEFAULT 0, updated_at TEXT, "
+            "failure_count INTEGER NOT NULL DEFAULT 0, locked_until TEXT)"
+        )
+        db.execute(
+            "INSERT INTO quiz_gate_credential "
+            "(id, password_hash, generation, updated_at, failure_count, locked_until) "
+            "VALUES (1, 'scrypt$x', 3, '2026-01-01 00:00:00', 2, NULL)"
+        )
+        _migrate(db)
+        assert _table_exists(db, "quiz_gate_credential") is False
+        rows = db.execute(
+            "SELECT owner, password_hash, generation, failure_count FROM quiz_gate_credentials"
+        ).fetchall()
+        assert rows == [("", "scrypt$x", 3, 2)]
+        db.close()

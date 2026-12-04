@@ -115,11 +115,11 @@ class TestSlugRoutes:
 
 class TestSendToolUrls:
     def setup_method(self):
-        self._previous = session._lang
+        self._previous = session._outside_lang
         session.lang = Language(code="en", label="English")
 
     def teardown_method(self):
-        session._lang = self._previous
+        session._outside_lang = self._previous
 
     def test_two_sends_return_different_urls_without_answers(self, monkeypatch):
         from dynamic_prompt.tools import quiz

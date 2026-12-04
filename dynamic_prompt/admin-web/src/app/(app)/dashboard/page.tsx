@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
 import { serviceLinks } from "@/lib/service-links";
 import { countByStatus, vocabErrorMessage, type VocabStatusCounts } from "@/lib/vocab";
 import { STATUS_LABEL, VOCAB_STATUSES } from "@/lib/vocab-status";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const session = await auth();
-  const email = session?.user?.email;
+  const email = adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL);
   if (!email) redirect("/login");
 
   const links = serviceLinks(getEnv());

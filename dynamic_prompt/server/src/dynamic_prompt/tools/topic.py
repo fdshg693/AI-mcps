@@ -2,7 +2,7 @@
 
 from dynamic_prompt.mcp import mcp
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.session import session
+from dynamic_prompt.session import caller_email, session
 
 
 @mcp.tool
@@ -15,7 +15,7 @@ def get_past_topics(limit: int = 20) -> str:
     limit : Maximum number of past topics to return (default 20, most recent first).
     """
     lang = session.lang.code
-    topics = get_repo().topic.list_recent(lang, limit)
+    topics = get_repo().topic.list_recent(lang, limit, owner=caller_email())
 
     if not topics:
         return "No past topics recorded yet. You are free to choose any topic."
@@ -43,5 +43,5 @@ def save_story_topic(topic: str, summary: str = "") -> str:
     topic_text = topic.strip()
     if not topic_text:
         return "No topic provided."
-    topic_id = get_repo().topic.save_topic(lang, topic_text, summary.strip())
+    topic_id = get_repo().topic.save_topic(lang, topic_text, summary.strip(), owner=caller_email())
     return f"Topic saved (id={topic_id}): {topic_text}"

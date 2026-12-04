@@ -10,7 +10,7 @@ from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.base import new_quiz_slug
-from dynamic_prompt.session import session
+from dynamic_prompt.session import caller_email, session
 
 
 def _shuffle_choices(questions: list[dict]) -> list[dict]:
@@ -38,9 +38,12 @@ def _quiz_origin() -> str:
     return f"http://127.0.0.1:{port}"
 
 
-def _quiz_page_url(slug: str, session_id: int) -> str:
-    """ゲート中だけ一時キーを付ける。パスワードは含めない。"""
-    return gated_quiz_url(_quiz_origin(), slug, session_id)
+def _quiz_page_url(slug: str, session_id: int, owner: str) -> str:
+    """所有者がゲート中のときだけ一時キーを付ける。パスワードは含めない。"""
+    return gated_quiz_url(_quiz_origin(), slug, session_id, owner=owner)
+
+
+_NO_PASSWORD = "No quiz password is set for this account"
 
 
 def _parse_question_items(questions: str) -> list[dict] | str:
@@ -63,10 +66,12 @@ def _publish_quiz(lang: str, title: str, items: list[dict]) -> tuple[int, str, s
     """保存し、open のときだけ push する。URL と closed の一文を返す。
 
     保存するのは ``items`` そのもの。ブラウザへ出す形は ``browser_quiz_view`` が作る。
+    入口は呼び出し元（所有者）のゲートで決まる。
     """
+    owner = caller_email()
     slug = new_quiz_slug()
-    session_id = get_repo().quiz.create_session(lang, title, items, slug=slug)
-    mode = access_mode()
+    session_id = get_repo().quiz.create_session(lang, title, items, slug=slug, owner=owner)
+    mode = access_mode(owner)
     if mode == "open":
         push_quiz(
             browser_quiz_view(
@@ -80,11 +85,11 @@ def _publish_quiz(lang: str, title: str, items: list[dict]) -> tuple[int, str, s
             )
         )
     closed = (
-        "\nThe quiz gate is revoked, so this URL will not open until a password is set."
+        f"\n{_NO_PASSWORD}, so this URL will not open until the admin sets one."
         if mode == "closed"
         else ""
     )
-    return session_id, _quiz_page_url(slug, session_id), closed
+    return session_id, _quiz_page_url(slug, session_id, owner), closed
 
 
 @mcp.tool
@@ -138,7 +143,7 @@ def get_quiz_results(limit: int = 5) -> str:
     limit : Maximum number of quiz sessions to return (default 5).
     """
     lang = session.lang.code
-    results = get_repo().quiz.get_recent_results(lang, limit)
+    results = get_repo().quiz.get_recent_results(lang, limit, owner=caller_email())
 
     if not results:
         return "No completed quizzes found."
@@ -225,16 +230,17 @@ def reissue_quiz_link(session_id: int) -> str:
     Issue a fresh link for an existing quiz session without copying its questions.
     Use this when the previous link expired. When the public quiz gate is active,
     the URL includes a new temporary key. The password is never included.
-    A revoked gate does not return a URL.
+    No URL is returned while this account has no quiz password on the public server.
 
     session_id : The session id returned by send_quiz or send_free_quiz.
     """
-    slug = get_repo().quiz.session_slug(session_id)
+    owner = caller_email()
+    slug = get_repo().quiz.session_slug(session_id, owner=owner)
     if not slug:
         return f"No quiz session {session_id}."
-    if access_mode() == "closed":
-        return "Quiz gate is revoked. Set a password before issuing a new link."
-    return f"URL: {_quiz_page_url(slug, session_id)}"
+    if access_mode(owner) == "closed":
+        return f"{_NO_PASSWORD}. Ask the admin to set one before issuing a new link."
+    return f"URL: {_quiz_page_url(slug, session_id, owner)}"
 
 
 @mcp.tool
@@ -247,7 +253,7 @@ def get_unscored_quizzes(limit: int = 5) -> str:
     limit : Maximum number of sessions to return (default 5).
     """
     lang = session.lang.code
-    sessions = get_repo().quiz.get_unscored(lang, limit)
+    sessions = get_repo().quiz.get_unscored(lang, limit, owner=caller_email())
 
     if not sessions:
         return "No unscored free-answer quizzes found."
@@ -295,7 +301,11 @@ def score_free_answers(session_id: int, scores: str) -> str:
         if "is_correct" not in s:
             return f"Score {i} missing required field: 'is_correct'."
 
-    result = get_repo().quiz.score_free_answers(session_id, items)
+    owner = caller_email()
+    quiz_repo = get_repo().quiz
+    if not quiz_repo.session_slug(session_id, owner=owner):
+        return f"No quiz session {session_id}."
+    result = quiz_repo.score_free_answers(session_id, items, owner=owner)
     return (
         f"Scored {result['scored_count']} free-answer question(s) for session {session_id}.\n"
         f"Correct: {result['correct_count']}/{result['scored_count']}"

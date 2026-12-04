@@ -89,7 +89,7 @@ Google が FastMCP のコールバックに認可コードを返す。
   &state=<FastMCP 内部ステート>
 ```
 
-> **注意**: このリダイレクト URI は GCP Console の「Authorized redirect URIs」と完全一致が必要。MEMO.md §4 を参照。
+> **注意**: このリダイレクト URI は GCP Console の「Authorized redirect URIs」と完全一致が必要。[INFRA_MEMO.md](INFRA_MEMO.md) §4 を参照。
 
 ---
 
@@ -107,7 +107,7 @@ POST https://oauth2.googleapis.com/token
   &client_secret=<GOOGLE_CLIENT_SECRET>
 ```
 
-Google が `id_token` + `access_token` を返す。FastMCP はこれでユーザーを認証する。
+Google が `id_token` + `access_token` を返す。FastMCP はこれでユーザーを認証する。そのあと `EmailAllowlistGoogleTokenVerifier` が userinfo のメールを `ALLOWED_EMAILS` と照合し、一覧に無ければ認証失敗にする（「誰が通れるか」を参照）。
 
 ---
 
@@ -144,7 +144,9 @@ FastMCP が `access_token` + `refresh_token` を返す。
 
 ## ステップ 8: Claude.ai → FastMCP — MCP 通信開始
 
-以降、Claude.ai は Bearer トークンで `/mcp` にリクエストを送る。
+以降、Claude.ai は Bearer トークンで `/mcp` にリクエストを送る。外側の OAuth は FastMCP のアプリの中で完結し、Cloud Run の ID トークンは付かない（MCP の Cloud Run は `allUsers` に `roles/run.invoker`）。
+
+ツールは、検証済みトークンのメール（小文字）を所有者として語彙・クイズ・話題を読み書きする。同じ MCP に別のメールでつないだ学習者のデータは見えない。学習言語は MCP の接続ごとに持つ。
 
 ```
 POST https://<SERVICE_URL>/mcp
@@ -179,4 +181,19 @@ POST https://<SERVICE_URL>/mcp
 
 ## 永続化に関する注意
 
-FastMCP はクライアント登録データをファイルシステム (`~/.local/share/fastmcp/oauth-proxy/`) に保存する。Cloud Run はインスタンス再起動でファイルが消えるため、`FASTMCP_HOME=/data/.fastmcp` を GCS マウント上に設定して永続化する必要がある。未設定だと再起動のたびに「Client Not Registered」エラーが発生する。詳細は MEMO.md §2 を参照。
+FastMCP はクライアント登録データをファイルシステム (`~/.local/share/fastmcp/oauth-proxy/`) に保存する。Cloud Run はインスタンス再起動でファイルが消えるため、`FASTMCP_HOME=/data/.fastmcp` を GCS マウント上に設定して永続化する必要がある。未設定だと再起動のたびに「Client Not Registered」エラーが発生する。詳細は [INFRA_MEMO.md](INFRA_MEMO.md) §2 を参照。
+
+---
+
+## 誰が通れるか
+
+| 対象               | 決めるもの                                                                  | 決めないもの                                                  |
+| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `/mcp`（学習者）   | MCP の Cloud Run 環境変数 `ALLOWED_EMAILS`（Terraform の `allowed_emails`） | 同意画面のテストユーザー、Cloud Run の Invoker、`ADMIN_EMAIL` |
+| 管理 Web（管理者） | IAP のメンバー 1 人と、アプリが照合する `ADMIN_EMAIL`                       | `ALLOWED_EMAILS`                                              |
+
+- スコープは基本の `openid`、`email`、`profile` のまま。基本スコープだけのアプリは、External / Testing でもテストユーザー一覧に無いアカウントを止めない。なので学習者の絞りはテストユーザーではなく、アプリの許可リストで行う。
+- 基本でないスコープを足すと、Testing のリフレッシュトークンが 7 日で失効するようになり、MCP の長いセッションが切れる。足さない。
+- OAuth が有効で `ALLOWED_EMAILS` が空なら、どのアカウントも通さない。stdio と、`GOOGLE_CLIENT_ID` の無い手元の HTTP は、許可リストを見ない。
+- 学習者の増減は `terraform.tfvars` の `allowed_emails` を編集して apply する。手順は [INFRA.md の Learners and the administrator](INFRA.md#learners-and-the-administrator)。
+- Claude.ai は IAP を通れないので、MCP には IAP を付けない。IAP は管理 Web だけ（[INFRA.md の IAP for the admin web](INFRA.md#iap-for-the-admin-web)）。

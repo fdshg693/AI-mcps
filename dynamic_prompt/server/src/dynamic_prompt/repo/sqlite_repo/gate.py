@@ -1,14 +1,19 @@
-"""クイズ入口の SQLite 実装。資格情報は id=1 の 1 行。失敗回数の加算は即時トランザクション。"""
+"""クイズ入口の SQLite 実装。資格情報は所有者ごとに 1 行。失敗回数の加算は即時トランザクション。"""
 
 from collections.abc import Callable
 
-from dynamic_prompt.repo.base import GateCredential, TempKey, admin_temp_key_view
+from dynamic_prompt.repo.base import (
+    GateCredential,
+    TempKey,
+    admin_temp_key_view,
+    normalize_owner,
+)
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
-_CREDENTIAL_COLUMNS = "password_hash, generation, updated_at, failure_count, locked_until"
+_CREDENTIAL_COLUMNS = "owner, password_hash, generation, updated_at, failure_count, locked_until"
 
 
-def _credential_from_row(row) -> GateCredential:
+def _credential_from_row(row, owner: str) -> GateCredential:
     if row is None:
         return GateCredential(
             password_hash=None,
@@ -16,6 +21,7 @@ def _credential_from_row(row) -> GateCredential:
             updated_at=None,
             failure_count=0,
             locked_until=None,
+            owner=owner,
         )
     return GateCredential(
         password_hash=row["password_hash"],
@@ -23,6 +29,7 @@ def _credential_from_row(row) -> GateCredential:
         updated_at=row["updated_at"],
         failure_count=int(row["failure_count"] or 0),
         locked_until=row["locked_until"],
+        owner=row["owner"],
     )
 
 
@@ -40,14 +47,23 @@ def _temp_key_from_row(row) -> TempKey:
 class SqliteQuizAccessRepo:
     """資格情報・一時キー・失敗回数。"""
 
-    def get_credential(self) -> GateCredential:
+    def get_credential(self, owner: str = "") -> GateCredential:
+        owner = normalize_owner(owner)
         with _connect_db() as db:
             row = db.execute(
-                f"SELECT {_CREDENTIAL_COLUMNS} FROM quiz_gate_credential WHERE id = 1"
+                f"SELECT {_CREDENTIAL_COLUMNS} FROM quiz_gate_credentials WHERE owner = ?",
+                (owner,),
             ).fetchone()
-        return _credential_from_row(row)
+        return _credential_from_row(row, owner)
 
-    def set_password_hash(self, password_hash: str, now: str) -> GateCredential:
+    def list_credentials(self) -> list[GateCredential]:
+        with _connect_db() as db:
+            rows = db.execute(
+                f"SELECT {_CREDENTIAL_COLUMNS} FROM quiz_gate_credentials ORDER BY owner"
+            ).fetchall()
+        return [_credential_from_row(row, row["owner"]) for row in rows]
+
+    def set_password_hash(self, password_hash: str, now: str, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=password_hash,
@@ -55,11 +71,12 @@ class SqliteQuizAccessRepo:
                 updated_at=now,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def revoke_password(self, now: str) -> GateCredential:
+    def revoke_password(self, now: str, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=None,
@@ -67,11 +84,14 @@ class SqliteQuizAccessRepo:
                 updated_at=now,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def record_failure(self, lock_for: Callable[[int], str | None]) -> GateCredential:
+    def record_failure(
+        self, lock_for: Callable[[int], str | None], owner: str = ""
+    ) -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             count = current.failure_count + 1
             return GateCredential(
@@ -80,11 +100,12 @@ class SqliteQuizAccessRepo:
                 updated_at=current.updated_at,
                 failure_count=count,
                 locked_until=lock_for(count),
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def clear_failures(self) -> GateCredential:
+    def clear_failures(self, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=current.password_hash,
@@ -92,9 +113,10 @@ class SqliteQuizAccessRepo:
                 updated_at=current.updated_at,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
     def add_temp_key(
         self,
@@ -153,41 +175,34 @@ class SqliteQuizAccessRepo:
             return int(cur.rowcount)
 
     def _write_credential(
-        self, mutate: Callable[[GateCredential], GateCredential]
+        self, owner: str, mutate: Callable[[GateCredential], GateCredential]
     ) -> GateCredential:
+        owner = normalize_owner(owner)
         db = _connect_db()
         try:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                f"SELECT {_CREDENTIAL_COLUMNS} FROM quiz_gate_credential WHERE id = 1"
+                f"SELECT {_CREDENTIAL_COLUMNS} FROM quiz_gate_credentials WHERE owner = ?",
+                (owner,),
             ).fetchone()
-            updated = mutate(_credential_from_row(row))
-            if row is None:
-                db.execute(
-                    "INSERT INTO quiz_gate_credential "
-                    "(id, password_hash, generation, updated_at, failure_count, locked_until) "
-                    "VALUES (1, ?, ?, ?, ?, ?)",
-                    (
-                        updated.password_hash,
-                        updated.generation,
-                        updated.updated_at,
-                        updated.failure_count,
-                        updated.locked_until,
-                    ),
-                )
-            else:
-                db.execute(
-                    "UPDATE quiz_gate_credential SET "
-                    "password_hash = ?, generation = ?, updated_at = ?, "
-                    "failure_count = ?, locked_until = ? WHERE id = 1",
-                    (
-                        updated.password_hash,
-                        updated.generation,
-                        updated.updated_at,
-                        updated.failure_count,
-                        updated.locked_until,
-                    ),
-                )
+            updated = mutate(_credential_from_row(row, owner))
+            db.execute(
+                "INSERT INTO quiz_gate_credentials "
+                "(owner, password_hash, generation, updated_at, failure_count, locked_until) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(owner) DO UPDATE SET "
+                "password_hash = excluded.password_hash, generation = excluded.generation, "
+                "updated_at = excluded.updated_at, failure_count = excluded.failure_count, "
+                "locked_until = excluded.locked_until",
+                (
+                    owner,
+                    updated.password_hash,
+                    updated.generation,
+                    updated.updated_at,
+                    updated.failure_count,
+                    updated.locked_until,
+                ),
+            )
             db.commit()
             return updated
         except Exception:

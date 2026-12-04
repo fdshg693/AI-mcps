@@ -14,7 +14,9 @@ Phase 5 で本番 Firestore に対して使う。
 処理の流れ:
   1. SQLite の各テーブルの件数をログ
   2. 各テーブルを Firestore に書き込み (500件バッチ)
-     - ``unknown_words``  -> 自然ID ``{lang}__{word}`` に upsert (merge=False)
+     - ``unknown_words``  -> 所有者を含む文書 ID へ書く (merge=False)。
+       旧 ``{lang}__{word}`` は上書きしない。所有者の省略時は空文字。
+       クラウドの既存行を管理者メールへ付け替える用途には使わない。
      - ``quiz_sessions``  -> 元の整数IDをドキュメントIDに保持し、``questions`` を
        サブコレクション ``quiz_sessions/{id}/questions/{question_index}`` へ
      - ``story_topics``   -> 元の整数IDをドキュメントIDに保持
@@ -34,7 +36,7 @@ import sys
 from datetime import datetime, timezone
 from itertools import islice
 
-from dynamic_prompt.repo.base import STATUS_UNLEARNED
+from dynamic_prompt.repo.base import STATUS_UNLEARNED, normalize_owner
 from dynamic_prompt.repo.firestore_repo.support import (
     _COUNTERS,
     _QUESTIONS,
@@ -86,7 +88,7 @@ def _read_sqlite(source: str) -> dict:
     }
 
 
-def _word_payload(row: dict) -> dict:
+def _word_payload(row: dict, owner: str) -> dict:
     return {
         "lang": row["lang"],
         "word": row["word"],
@@ -94,10 +96,11 @@ def _word_payload(row: dict) -> dict:
         "status": row.get("status") or STATUS_UNLEARNED,
         "reviewed_at": _parse_ts(row.get("reviewed_at")),
         "created_at": _parse_ts(row.get("created_at")),
+        "owner": normalize_owner(owner),
     }
 
 
-def _session_payload(row: dict) -> dict:
+def _session_payload(row: dict, owner: str) -> dict:
     return {
         "id": row["id"],
         "lang": row["lang"],
@@ -105,6 +108,7 @@ def _session_payload(row: dict) -> dict:
         "created_at": _parse_ts(row.get("created_at")),
         "submitted_at": _parse_ts(row.get("submitted_at")),
         "scored_at": _parse_ts(row.get("scored_at")),
+        "owner": normalize_owner(owner),
     }
 
 
@@ -131,16 +135,14 @@ def _question_payload(row: dict) -> dict:
     }
 
 
-def _write_firestore(client, data: dict) -> None:
-    """中間表現を Firestore に書き込む (バッチ)。"""
-    from google.cloud import firestore
-
+def _write_firestore(client, data: dict, owner: str) -> None:
+    """中間表現を Firestore に書き込む (バッチ)。所有者は引数のまま。行の列では上書きしない。"""
     # --- unknown_words ---
     for chunk in _chunked(data["words"], _BATCH_SIZE):
         batch = client.batch()
         for row in chunk:
-            ref = client.collection(_WORDS).document(_word_doc_id(row["lang"], row["word"]))
-            batch.set(ref, _word_payload(row))  # merge=False (上書き)
+            ref = client.collection(_WORDS).document(_word_doc_id(owner, row["lang"], row["word"]))
+            batch.set(ref, _word_payload(row, owner))  # merge=False (上書き)
         batch.commit()
 
     # --- quiz_sessions (questions サブコレクションを束ねて書く) ---
@@ -152,7 +154,7 @@ def _write_firestore(client, data: dict) -> None:
     ops: list = []
     for s in data["sessions"]:
         session_ref = client.collection(_SESSIONS).document(str(s["id"]))
-        ops.append((session_ref, _session_payload(s)))
+        ops.append((session_ref, _session_payload(s, owner)))
         for q in questions_by_session.get(s["id"], []):
             qref = session_ref.collection(_QUESTIONS).document(str(q["question_index"]))
             ops.append((qref, _question_payload(q)))
@@ -175,6 +177,7 @@ def _write_firestore(client, data: dict) -> None:
                     "topic": row["topic"],
                     "summary": row.get("summary") or "",
                     "created_at": _parse_ts(row.get("created_at")),
+                    "owner": normalize_owner(owner),
                 },
             )
         batch.commit()
@@ -201,8 +204,12 @@ def _count_firestore(client) -> dict:
     }
 
 
-def migrate(source: str, project: str | None, dry_run: bool) -> int:
-    """移行を実行し、終了コードを返す (0=成功, 1=件数不一致)。"""
+def migrate(source: str, project: str | None, dry_run: bool, owner: str = "") -> int:
+    """移行を実行し、終了コードを返す (0=成功, 1=件数不一致)。
+
+    ``owner`` を省略すると空文字で書く。SQLite 側の所有者列があっても、この引数で揃える。
+    """
+    owner = normalize_owner(owner)
     data = _read_sqlite(source)
     sqlite_counts = {
         "words": len(data["words"]),
@@ -224,7 +231,7 @@ def migrate(source: str, project: str | None, dry_run: bool) -> int:
 
     client = firestore.Client(project=project)
     logger.info("Firestore project=%s に書き込みます ...", client.project)
-    _write_firestore(client, data)
+    _write_firestore(client, data, owner)
 
     fs_counts = _count_firestore(client)
     logger.info("Firestore counts: %s", fs_counts)
@@ -255,8 +262,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="実書き込みせず件数のみレポート",
     )
+    parser.add_argument(
+        "--owner",
+        default="",
+        help="写す行の所有者メール。省略時は空文字。クラウド既存行の付け替えには使わない",
+    )
     args = parser.parse_args(argv)
-    return migrate(args.source, args.project, args.dry_run)
+    return migrate(args.source, args.project, args.dry_run, args.owner)
 
 
 if __name__ == "__main__":

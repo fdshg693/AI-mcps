@@ -32,6 +32,6 @@ uv run --package dynamic_prompt pytest mcps/dynamic_prompt/server/tests/ -v
 
 ## 管理 Web
 
-ローカルでは MCP を Firestore エミュレータ（`127.0.0.1:8085`）に向ける。管理画面は Firestore を開かない。MCP は `TRANSPORT=http`、`DATA_BACKEND=firestore`、`MCP_ADMIN_TOKEN` 付きで起動し、`admin-web/` で `pnpm dev` する。トークンと許可メールは `admin-web/.env` に置く。詳細は [admin-web/README.md](admin-web/README.md)。本番の Cloud Run サービス `dynamic-prompt-admin` は [docs/INFRA.md](docs/INFRA.md)。
+ローカルでは MCP を Firestore エミュレータ（`127.0.0.1:8085`）に向ける。管理画面は Firestore を開かない。MCP は `TRANSPORT=http`、`DATA_BACKEND=firestore`、`MCP_ADMIN_TOKEN` 付きで起動し、`admin-web/` で `pnpm dev` する。トークンと `ADMIN_EMAIL` は `admin-web/.env` に置く。詳細は [admin-web/README.md](admin-web/README.md)。本番の Cloud Run サービス `dynamic-prompt-admin` は [docs/INFRA.md](docs/INFRA.md)。
 
-公開 HTTP でパスワードが設定済みのあいだ、問題文は `quiz_gate.py` が一時キーとクッキーで守る。固定パスワードの設定・失効と、リンクの再発行・個別失効は管理画面の「クイズ」（`/quizzes`）から行う。手順は [admin-web/README.md](admin-web/README.md)。プランはこのパッケージ直下には置かない。
+公開 HTTP（HTTP かつ Firestore）の問題文は、`quiz_gate.py` がクイズの所有者ごとのパスワード・一時キー・クッキーで守る。パスワードの無い所有者のクイズは開かない。所有者ごとの固定パスワードの設定・失効と、リンクの再発行・個別失効は管理画面の「クイズ」（`/quizzes`）から行う。手順は [admin-web/README.md](admin-web/README.md)。プランはこのパッケージ直下には置かない。

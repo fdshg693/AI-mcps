@@ -1,5 +1,8 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
+import { auth } from "@/auth";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
 import { languageCode, languageDraft } from "@/lib/config-guide";
 import { ConfigPathError, resolveConfigPath } from "@/lib/config-path";
 import { ConfigNotFoundError, readConfig } from "@/lib/gcs";
@@ -14,6 +17,8 @@ export default async function ConfigEditorPage({
 }: {
   params: Promise<{ path: string[] }>;
 }) {
+  const session = await auth();
+  if (!adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL)) redirect("/login");
   const { path } = await params;
   let relative: string;
   try {

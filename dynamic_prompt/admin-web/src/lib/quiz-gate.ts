@@ -1,7 +1,7 @@
 import { getEnv } from "@/env";
 import {
   errorCode,
-  parseGateStatus,
+  parseGateStatuses,
   parseQuizRows,
   type GateStatus,
   type QuizRow,
@@ -74,14 +74,18 @@ export async function proxyQuizGate(action: QuizGateAction, options: ProxyOption
   }
 }
 
-export async function getGateStatus(email: string, options?: Omit<ProxyOptions, "email" | "body">): Promise<GateStatus> {
+/** 資格情報を保存済みの全所有者。パスワード未設定の所有者は含まない。 */
+export async function getGateStatuses(
+  email: string,
+  options?: Omit<ProxyOptions, "email" | "body">,
+): Promise<GateStatus[]> {
   const result = await proxyQuizGate("state", { email, ...options });
   if (result.status !== 200) {
     throw new Error(errorCode(result.body) ?? "gate_status_failed");
   }
-  const status = parseGateStatus(result.body);
-  if (!status) throw new Error("bad_gateway");
-  return status;
+  const statuses = parseGateStatuses(result.body);
+  if (!statuses) throw new Error("bad_gateway");
+  return statuses;
 }
 
 /** 一覧は管理 API。ハッシュと正答はパーサが落とす。 */

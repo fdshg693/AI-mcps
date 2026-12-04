@@ -26,7 +26,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (typeof profile?.email === "string" && profile.email) ||
         (typeof user?.email === "string" && user.email) ||
         null;
-      return canSignIn(email, profile?.email_verified, getEnv().ALLOWED_EMAILS);
+      return canSignIn(email, profile?.email_verified, getEnv().ADMIN_EMAIL);
     },
     async jwt({ token, profile }) {
       if (typeof profile?.email === "string") {

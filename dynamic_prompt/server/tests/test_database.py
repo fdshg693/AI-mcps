@@ -24,6 +24,7 @@ class TestInitDb:
                 "status",
                 "reviewed_at",
                 "created_at",
+                "owner",
             ):
                 assert expected in col_names
 
@@ -31,7 +32,7 @@ class TestInitDb:
         with _connect_db() as db:
             cols = db.execute("PRAGMA table_info(quiz_sessions)").fetchall()
             col_names = [c[1] for c in cols]
-            for expected in ("id", "lang", "title", "created_at", "submitted_at"):
+            for expected in ("id", "lang", "title", "created_at", "submitted_at", "owner"):
                 assert expected in col_names
 
     def test_creates_quiz_questions_table(self):
@@ -51,12 +52,16 @@ class TestInitDb:
                 assert expected in col_names
 
     def test_unknown_words_unique_constraint(self):
-        """同じ (lang, word) の重複挿入が制約違反になること。"""
+        """同じ (owner, lang, word) の重複挿入が制約違反になること。別の所有者は残る。"""
         import sqlite3
 
         with _connect_db() as db:
             db.execute(
                 "INSERT INTO unknown_words (lang, word, status) VALUES ('en', 'dup', 'unlearned')"
+            )
+            db.execute(
+                "INSERT INTO unknown_words (lang, word, status, owner) "
+                "VALUES ('en', 'dup', 'unlearned', 'a@b.c')"
             )
             try:
                 db.execute(

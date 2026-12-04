@@ -74,6 +74,7 @@ export function QuizRowForm({
   return (
     <tr>
       <td>{row.lang}</td>
+      <td>{row.owner || "（なし）"}</td>
       <td>
         <div>{row.title || "（無題）"}</div>
         <div className="note">{row.createdAt ?? ""}</div>
@@ -106,7 +107,7 @@ export function QuizRowForm({
           <button
             type="button"
             disabled={pending || !gateActive || row.slug.length === 0}
-            title={gateActive ? "一時キー付きの URL を発行します" : "パスワードが設定済みのときだけ発行できます"}
+            title={gateActive ? "一時キー付きの URL を発行します" : "所有者のパスワードが設定済みのときだけ発行できます"}
             onClick={() => void issue()}
           >
             リンクを発行

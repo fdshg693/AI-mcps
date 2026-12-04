@@ -17,8 +17,19 @@ _QUESTIONS = "questions"  # quiz_sessions/{id} のサブコレクション
 _TOPICS = "story_topics"
 _COUNTERS = "counters"
 _GATE = "quiz_gate"
-_GATE_DOC = "credential"
+# 所有者ごとになる前の 1 文書。読まず、消しもしない。
+_LEGACY_GATE_DOC = "credential"
 _TEMP_KEYS = "quiz_temp_keys"
+
+
+def _doc_part(value: str) -> str:
+    """文書 ID の区切り ``__`` と ``/`` を部品の中に残さない。"""
+    return value.replace("%", "%25").replace("/", "%2F").replace("__", "%5F%5F")
+
+
+def _gate_doc_id(owner: str) -> str:
+    """所有者ごとの資格情報の文書 ID。旧 ``credential`` とは衝突しない。"""
+    return f"owner__{_doc_part(owner)}"
 
 
 def _to_iso(value) -> str | None:

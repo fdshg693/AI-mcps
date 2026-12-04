@@ -7,4 +7,6 @@
 - `quiz.py` — クイズ 6 ツール。`send_quiz` と `send_free_quiz` は別ツールのまま。保存、open のときの push、URL、closed の一文だけを共有し、戻り文は各ツールに残す
 - `topic.py` — `get_past_topics`、`save_story_topic`
 
-`push_quiz` と `get_active_port` は `quiz_server` から取る。ゲート中の送信 URL にだけ一時キーが付く。
+`push_quiz` と `get_active_port` は `quiz_server` から取る。送信 URL の一時キーと push は、呼び出し元（所有者）のゲートで決まる。ゲート中の所有者にだけ一時キーが付き、`open`（stdio など）のときだけ push する。
+
+学習言語は `session.lang`（接続ごと）。repo へ渡す `owner` は `session.caller_email()`（メールが無ければ空）。セッション ID を取るツールは、所有者が違えば「No quiz session」を返す。`reload_config` はメールがある呼び出しでは `ADMIN_EMAIL` と一致したときだけ実行し、ツール一覧からは消さない。

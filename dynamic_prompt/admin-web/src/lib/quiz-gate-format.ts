@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-/** 管理画面に出してよい資格情報。ハッシュと平文は持たない。 */
+/** 管理画面に出してよい、所有者 1 人分の資格情報。ハッシュと平文は持たない。 */
 export const GATE_STATES = ["unset", "active", "revoked"] as const;
 
 export type GateState = (typeof GATE_STATES)[number];
 
 export type GateStatus = {
+  owner: string;
   state: GateState;
   generation: number;
   updated_at: string | null;
@@ -24,6 +25,7 @@ export type QuizRow = {
   title: string;
   slug: string;
   createdAt: string | null;
+  owner: string;
   keys: QuizKeyView[];
 };
 
@@ -40,6 +42,7 @@ export const GATE_STATE_LABEL: Record<GateState, string> = {
 };
 
 const gateStatusSchema = z.object({
+  owner: z.string(),
   state: z.enum(GATE_STATES),
   generation: z.number().int().nonnegative(),
   updated_at: z.string().nullable(),
@@ -65,16 +68,22 @@ const revokedLinkSchema = z.object({
 export function gateExplanation(state: GateState): string {
   switch (state) {
     case "unset":
-      return "パスワードは未設定です。公開 HTTP のクイズは、いまは認証なしで開けます。設定したあと、スラッグ付き URL は固定パスワードと一時キーの両方が必要になります。";
+      return "この所有者のパスワードは未設定です。公開 HTTP は、この所有者のクイズデータを返しません。設定すると、スラッグ付き URL は固定パスワードと一時キーの両方で開けます。";
     case "active":
-      return "パスワードは設定済みです。更新しても失効しても世代が上がり、発行済みのクッキーは期限前に無効になります。パスワードは保存後に再表示しません。";
+      return "パスワードは設定済みです。更新しても失効しても、この所有者の世代だけが上がり、その人の発行済みクッキーは期限前に無効になります。パスワードは保存後に再表示しません。";
     case "revoked":
-      return "パスワードは失効しています。公開 HTTP はクイズデータを返しません。新しいパスワードを設定すると、再び開けるようになります。";
+      return "パスワードは失効しています。公開 HTTP は、この所有者のクイズデータを返しません。新しいパスワードを設定すると、再び開けるようになります。";
   }
+}
+
+export function ownerLabel(owner: string): string {
+  return owner || "（所有者なし）";
 }
 
 export function gateErrorMessage(code: string): string {
   switch (code) {
+    case "owner_required":
+      return "所有者のメールを指定してください";
     case "password_required":
       return "パスワードを入力してください";
     case "unauthorized":
@@ -84,7 +93,7 @@ export function gateErrorMessage(code: string): string {
     case "not_found":
       return "そのクイズはありません";
     case "gate_inactive":
-      return "パスワードが設定済みのときだけリンクを発行できます";
+      return "所有者のパスワードが設定済みのときだけリンクを発行できます";
     case "mcp_unreachable":
       return "管理 API に接続できません";
     case "bad_gateway":
@@ -100,11 +109,20 @@ export function errorCode(body: unknown): string | null {
   return typeof error === "string" && error.trim() ? error : null;
 }
 
-export function passwordBody(input: unknown): { password: string } | null {
+/** 所有者メールは小文字。空文字は、メールの無い手元のプロセスの利用者。許可リストとは照合しない。 */
+export function ownerBody(input: unknown): { owner: string } | null {
   if (!input || typeof input !== "object") return null;
+  const owner = (input as { owner?: unknown }).owner;
+  if (typeof owner !== "string") return null;
+  return { owner: owner.trim().toLowerCase() };
+}
+
+export function passwordBody(input: unknown): { owner: string; password: string } | null {
+  const owner = ownerBody(input);
+  if (!owner) return null;
   const password = (input as { password?: unknown }).password;
   if (typeof password !== "string" || password.trim() === "") return null;
-  return { password: password.trim() };
+  return { owner: owner.owner, password: password.trim() };
 }
 
 export function slugBody(input: unknown): { slug: string } | null {
@@ -118,6 +136,25 @@ export function slugBody(input: unknown): { slug: string } | null {
 export function parseGateStatus(body: unknown): GateStatus | null {
   const parsed = gateStatusSchema.safeParse(body);
   return parsed.success ? parsed.data : null;
+}
+
+/** 管理 API の全所有者の一覧。1 件でも形が違えば null。 */
+export function parseGateStatuses(body: unknown): GateStatus[] | null {
+  const parsed = z.array(gateStatusSchema).safeParse(body);
+  return parsed.success ? parsed.data : null;
+}
+
+export function unsetGateStatus(owner: string): GateStatus {
+  return { owner, state: "unset", generation: 0, updated_at: null, failure_count: 0, locked_until: null };
+}
+
+/** 資格情報のある所有者と、クイズの所有者の和。資格情報の無い所有者は未設定として並べる。 */
+export function ownerStatuses(statuses: GateStatus[], owners: string[]): GateStatus[] {
+  const byOwner = new Map(statuses.map((status) => [status.owner, status]));
+  for (const owner of owners) {
+    if (!byOwner.has(owner)) byOwner.set(owner, unsetGateStatus(owner));
+  }
+  return [...byOwner.values()].sort((a, b) => a.owner.localeCompare(b.owner));
 }
 
 export function parseIssuedLink(body: unknown): IssuedLink | null {
@@ -145,6 +182,7 @@ const quizItemSchema = z.object({
   title: z.string(),
   slug: z.string(),
   created_at: z.string().nullable(),
+  owner: z.string(),
   keys: z.array(quizKeySchema),
 });
 
@@ -173,6 +211,7 @@ export function parseQuizRows(body: unknown): QuizRow[] | null {
       title: item.title,
       slug: item.slug,
       createdAt: emptyToNull(item.created_at),
+      owner: item.owner,
       keys,
     };
   });

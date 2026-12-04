@@ -25,6 +25,17 @@ def _table_exists(db: sqlite3.Connection, table: str) -> bool:
     return row is not None
 
 
+def _unique_column_sets(db: sqlite3.Connection, table: str) -> list[frozenset[str]]:
+    """一意インデックスの列集合。複合インデックスの追加判断には使わない。"""
+    found: list[frozenset[str]] = []
+    for row in db.execute(f"PRAGMA index_list({table})").fetchall():
+        if row[2] != 1:
+            continue
+        cols = db.execute(f"PRAGMA index_info({row[1]})").fetchall()
+        found.append(frozenset(info[2] for info in cols))
+    return found
+
+
 # ---------------------------------------------------------------------------
 # マイグレーション定義
 # ---------------------------------------------------------------------------
@@ -113,12 +124,92 @@ def _migration_005(db: sqlite3.Connection) -> None:
     db.execute("CREATE INDEX IF NOT EXISTS idx_quiz_temp_keys_slug ON quiz_temp_keys(slug)")
 
 
+def _rebuild_vocab_unique(db: sqlite3.Connection) -> None:
+    """語彙の一意を (owner, lang, word) にする。既存行の中身は移すだけ。"""
+    if not _table_exists(db, "unknown_words"):
+        return
+    sets = _unique_column_sets(db, "unknown_words")
+    wanted = frozenset({"owner", "lang", "word"})
+    if wanted in sets and frozenset({"lang", "word"}) not in sets:
+        return
+    db.execute("DROP TABLE IF EXISTS unknown_words_old")
+    db.execute("ALTER TABLE unknown_words RENAME TO unknown_words_old")
+    db.execute("""
+        CREATE TABLE unknown_words (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            lang        TEXT NOT NULL,
+            word        TEXT NOT NULL,
+            context     TEXT,
+            status      TEXT NOT NULL DEFAULT 'unlearned',
+            reviewed_at TEXT DEFAULT NULL,
+            created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+            owner       TEXT NOT NULL DEFAULT '',
+            UNIQUE(owner, lang, word)
+        )
+    """)
+    old_cols = {col[1] for col in db.execute("PRAGMA table_info(unknown_words_old)").fetchall()}
+    copy_cols = [
+        name
+        for name in (
+            "id",
+            "lang",
+            "word",
+            "context",
+            "status",
+            "reviewed_at",
+            "created_at",
+            "owner",
+        )
+        if name in old_cols
+    ]
+    col_sql = ", ".join(copy_cols)
+    db.execute(f"INSERT INTO unknown_words ({col_sql}) SELECT {col_sql} FROM unknown_words_old")
+    db.execute("DROP TABLE unknown_words_old")
+
+
+def _add_owner_column(db: sqlite3.Connection, table: str) -> None:
+    if _table_exists(db, table) and not _column_exists(db, table, "owner"):
+        db.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+
+
+def _migration_006(db: sqlite3.Connection) -> None:
+    """語彙・クイズ・話題に所有者列を足す。既存行は空のまま。語彙の一意に所有者を含める。"""
+    _add_owner_column(db, "unknown_words")
+    _rebuild_vocab_unique(db)
+    _add_owner_column(db, "quiz_sessions")
+    _add_owner_column(db, "story_topics")
+
+
+def _migration_007(db: sqlite3.Connection) -> None:
+    """クイズ入口の資格情報を所有者ごとにする。旧 1 行は空の所有者へ写す。"""
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS quiz_gate_credentials (
+            owner          TEXT PRIMARY KEY,
+            password_hash  TEXT,
+            generation     INTEGER NOT NULL DEFAULT 0,
+            updated_at     TEXT,
+            failure_count  INTEGER NOT NULL DEFAULT 0,
+            locked_until   TEXT
+        )
+    """)
+    if _table_exists(db, "quiz_gate_credential"):
+        db.execute(
+            "INSERT OR IGNORE INTO quiz_gate_credentials "
+            "(owner, password_hash, generation, updated_at, failure_count, locked_until) "
+            "SELECT '', password_hash, generation, updated_at, failure_count, locked_until "
+            "FROM quiz_gate_credential WHERE id = 1"
+        )
+        db.execute("DROP TABLE quiz_gate_credential")
+
+
 _MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], None]]] = [
     (1, "Add status and reviewed_at to unknown_words", _migration_001),
     (2, "Add story_topics table", _migration_002),
     (3, "Add free-answer quiz support", _migration_003),
     (4, "Add quiz_sessions.slug and backfill", _migration_004),
     (5, "Add quiz gate credential and temporary keys", _migration_005),
+    (6, "Add owner to vocab, quizzes, and topics", _migration_006),
+    (7, "Split the quiz gate credential per owner", _migration_007),
 ]
 
 
@@ -164,7 +255,8 @@ def init_db() -> None:
                 status      TEXT NOT NULL DEFAULT 'unlearned',
                 reviewed_at TEXT DEFAULT NULL,
                 created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                UNIQUE(lang, word)
+                owner       TEXT NOT NULL DEFAULT '',
+                UNIQUE(owner, lang, word)
             )
         """)
         db.execute("""
@@ -175,7 +267,8 @@ def init_db() -> None:
                 created_at   TEXT NOT NULL DEFAULT (datetime('now')),
                 submitted_at TEXT DEFAULT NULL,
                 scored_at    TEXT DEFAULT NULL,
-                slug         TEXT
+                slug         TEXT,
+                owner        TEXT NOT NULL DEFAULT ''
             )
         """)
         db.execute("""
@@ -200,7 +293,8 @@ def init_db() -> None:
                 lang       TEXT NOT NULL,
                 topic      TEXT NOT NULL,
                 summary    TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                owner      TEXT NOT NULL DEFAULT ''
             )
         """)
         _migrate(db)

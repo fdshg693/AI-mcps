@@ -1,25 +1,28 @@
 """物語の話題の SQLite アクセス。"""
 
+from dynamic_prompt.repo.base import normalize_owner
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
-def save_story_topic_db(lang: str, topic: str, summary: str = "") -> int:
-    """話題を保存し、IDを返す。"""
+def save_story_topic_db(lang: str, topic: str, summary: str = "", owner: str = "") -> int:
+    """話題を保存し、IDを返す。一意制約は足さない。"""
+    owner = normalize_owner(owner)
     with _connect_db() as db:
         cursor = db.execute(
-            "INSERT INTO story_topics (lang, topic, summary) VALUES (?, ?, ?)",
-            (lang, topic, summary),
+            "INSERT INTO story_topics (lang, topic, summary, owner) VALUES (?, ?, ?, ?)",
+            (lang, topic, summary, owner),
         )
         return cursor.lastrowid
 
 
-def get_past_topics_db(lang: str, limit: int = 20) -> list[dict]:
-    """直近の話題を新しい順に返す。"""
+def get_past_topics_db(lang: str, limit: int = 20, owner: str = "") -> list[dict]:
+    """直近の話題を新しい順に返す。所有者は ``owner`` だけ。"""
+    owner = normalize_owner(owner)
     with _connect_db() as db:
         rows = db.execute(
             "SELECT id, topic, summary, created_at FROM story_topics "
-            "WHERE lang = ? ORDER BY id DESC LIMIT ?",
-            (lang, limit),
+            "WHERE lang = ? AND owner = ? ORDER BY id DESC LIMIT ?",
+            (lang, owner, limit),
         ).fetchall()
     return [
         {
@@ -35,8 +38,8 @@ def get_past_topics_db(lang: str, limit: int = 20) -> list[dict]:
 class SqliteTopicRepo:
     """話題の SQLite リポジトリ。"""
 
-    def save_topic(self, lang: str, topic: str, summary: str = "") -> int:
-        return save_story_topic_db(lang, topic, summary)
+    def save_topic(self, lang: str, topic: str, summary: str = "", owner: str = "") -> int:
+        return save_story_topic_db(lang, topic, summary, owner)
 
-    def list_recent(self, lang: str, limit: int = 20) -> list[dict]:
-        return get_past_topics_db(lang, limit)
+    def list_recent(self, lang: str, limit: int = 20, owner: str = "") -> list[dict]:
+        return get_past_topics_db(lang, limit, owner)

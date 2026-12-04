@@ -264,36 +264,65 @@ class TestQuizGateAdmin:
         monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
         password = "s3cret-password"
 
-        async def _run() -> tuple[httpx.Response, httpx.Response, httpx.Response]:
+        async def _run() -> list[httpx.Response]:
             async with _client(_app()) as client:
-                empty = await client.post(
-                    "/admin/api/quiz-gate/password",
-                    headers=_auth(),
-                    json={"password": "   "},
-                )
-                created = await client.post(
+                no_owner = await client.post(
                     "/admin/api/quiz-gate/password",
                     headers=_auth(),
                     json={"password": password},
                 )
-                revoked = await client.post("/admin/api/quiz-gate/revoke", headers=_auth())
-                return empty, created, revoked
+                empty = await client.post(
+                    "/admin/api/quiz-gate/password",
+                    headers=_auth(),
+                    json={"owner": "a@example.com", "password": "   "},
+                )
+                created = await client.post(
+                    "/admin/api/quiz-gate/password",
+                    headers=_auth(),
+                    json={"owner": " A@Example.com ", "password": password},
+                )
+                other = await client.post(
+                    "/admin/api/quiz-gate/password",
+                    headers=_auth(),
+                    json={"owner": "b@example.com", "password": "other-password"},
+                )
+                revoke_no_owner = await client.post(
+                    "/admin/api/quiz-gate/revoke", headers=_auth(), json={}
+                )
+                revoked = await client.post(
+                    "/admin/api/quiz-gate/revoke",
+                    headers=_auth(),
+                    json={"owner": "a@example.com"},
+                )
+                state = await client.get("/admin/api/quiz-gate", headers=_auth())
+                return [no_owner, empty, created, other, revoke_no_owner, revoked, state]
 
-        empty, created, revoked = asyncio.run(_run())
+        no_owner, empty, created, other, revoke_no_owner, revoked, state = asyncio.run(_run())
+        assert no_owner.status_code == 400
+        assert no_owner.json()["error"] == "owner_required"
         assert empty.status_code == 400
         assert empty.json()["error"] == "password_required"
         assert created.status_code == 200
         body = created.json()
+        assert body["owner"] == "a@example.com"
         assert body["state"] == "active"
         assert body["generation"] == 1
         assert body["failure_count"] == 0
         assert password not in created.text
         assert "scrypt$" not in created.text
         assert "password_hash" not in body
+        assert other.json()["generation"] == 1
+        assert revoke_no_owner.status_code == 400
         assert revoked.status_code == 200
         assert revoked.json()["state"] == "revoked"
         assert revoked.json()["generation"] == 2
         assert password not in revoked.text
+        assert state.status_code == 200
+        assert [(row["owner"], row["state"], row["generation"]) for row in state.json()] == [
+            ("a@example.com", "revoked", 2),
+            ("b@example.com", "active", 1),
+        ]
+        assert "scrypt$" not in state.text
 
     def test_issue_link_returns_raw_key_once_and_revoke_stops_it(
         self, monkeypatch: pytest.MonkeyPatch
@@ -314,10 +343,16 @@ class TestQuizGateAdmin:
             "Gated",
             [{"question": "Q", "choices": ["A", "B"], "correct_index": 0}],
             slug="slug-gated",
+            owner="a@example.com",
         )
 
         async def _run() -> tuple[httpx.Response, httpx.Response, httpx.Response, httpx.Response]:
             async with _client(_app()) as client:
+                await client.post(
+                    "/admin/api/quiz-gate/password",
+                    headers=_auth(),
+                    json={"owner": "b@example.com", "password": "someone-else"},
+                )
                 inactive = await client.post(
                     "/admin/api/quiz-gate/links",
                     headers=_auth(),
@@ -326,7 +361,7 @@ class TestQuizGateAdmin:
                 await client.post(
                     "/admin/api/quiz-gate/password",
                     headers=_auth(),
-                    json={"password": "s3cret-password"},
+                    json={"owner": "a@example.com", "password": "s3cret-password"},
                 )
                 missing = await client.post(
                     "/admin/api/quiz-gate/links",
@@ -351,6 +386,7 @@ class TestQuizGateAdmin:
         assert missing.status_code == 404
         assert issued.status_code == 200
         payload = issued.json()
+        assert payload["owner"] == "a@example.com"
         assert payload["url"].startswith("https://quiz.example.com/q/slug-gated?k=")
         assert "s3cret-password" not in issued.text
         raw = parse_qs(urlparse(payload["url"]).query)["k"][0]
@@ -504,6 +540,7 @@ class TestVocabAndQuizAdmin:
         assert listed.status_code == 200
         assert [row["word"] for row in listed.json()] == ["apple", "banana", "pomme"]
         assert [row["lang"] for row in listed.json()] == ["en", "en", "fr"]
+        assert {row["owner"] for row in listed.json()} == {""}
         assert filtered.status_code == 200
         assert [row["word"] for row in filtered.json()] == ["banana"]
         assert unknown.status_code == 200
@@ -623,6 +660,7 @@ class TestVocabAndQuizAdmin:
         ]
         newer_row = rows[1]
         assert newer_row["created_at"] == "2026-03-01 00:00:00"
+        assert {row["owner"] for row in rows} == {""}
         assert newer_row["keys"] == [
             {"expires_at": "2026-05-01 00:00:00", "revoked": True},
             {"expires_at": "2026-02-01 00:00:00", "revoked": True},
@@ -640,3 +678,39 @@ class TestVocabAndQuizAdmin:
         assert "SECRET-PASSWORD" not in text
         assert "scrypt$" not in text
         assert _SECRET_FIELDS.isdisjoint(_nested_keys(rows))
+
+    def test_lists_keep_every_owner_when_email_header_is_set(self, monkeypatch: pytest.MonkeyPatch):
+        from dynamic_prompt.repo import get_repo
+
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        repo = get_repo()
+        repo.vocab.save_words("en", ["one"])
+        repo.vocab.save_words("en", ["two"], owner="b@example.com")
+        repo.quiz.create_session(
+            "en",
+            "Empty",
+            [{"question": "Q", "choices": ["A"], "correct_index": 0}],
+            slug="slug-empty",
+        )
+        repo.quiz.create_session(
+            "en",
+            "Owned",
+            [{"question": "Q", "choices": ["A"], "correct_index": 0}],
+            slug="slug-owned",
+            owner="b@example.com",
+        )
+
+        async def _run() -> tuple[httpx.Response, httpx.Response]:
+            headers = {**_auth(), "X-User-Email": "a@example.com"}
+            async with _client(_app()) as client:
+                vocab = await client.get("/admin/api/vocab", headers=headers)
+                quizzes = await client.get("/admin/api/quizzes", headers=headers)
+                return vocab, quizzes
+
+        vocab, quizzes = asyncio.run(_run())
+        assert vocab.status_code == 200
+        assert {row["word"] for row in vocab.json()} == {"one", "two"}
+        assert {row["owner"] for row in vocab.json()} == {"", "b@example.com"}
+        assert quizzes.status_code == 200
+        assert {row["slug"] for row in quizzes.json()} == {"slug-empty", "slug-owned"}
+        assert {row["owner"] for row in quizzes.json()} == {"", "b@example.com"}

@@ -8,6 +8,7 @@ AI に外国語学習を伴走させるための MCP サーバー。AI 単体で
 - **ブラウザクイズ UI 同梱**: MCP サーバーと同じプロセスで Web サーバー (Starlette + SSE) を立ち上げ、AI が出題したクイズをローカルブラウザにリアルタイムプッシュする。選択式と自由回答の両方に対応 (自由回答は AI が後から採点)。
 - **YAML 駆動の指示テンプレート**: 言語ごとの教え方・ユーザーの母語・レベルなどを YAML で宣言的に書き、`get_instruction` ツールから AI に渡す。言語追加はファイル 1 枚追加するだけ。
 - **stdio / HTTP 両対応**: ローカル (Claude Desktop など stdio) と Cloud Run (HTTP + OAuth) のどちらでも動く。
+- **クラウドは複数の学習者で使える**: Cloud Run の HTTP では、Google ログインのメールごとに語彙・クイズ・話題が分かれ、学習言語は接続ごとに持つ。プロンプト YAML は全員で共有する。手元の stdio は一人用のまま。
 
 ## 大まかな流れ
 
@@ -36,7 +37,7 @@ Claude Desktop など stdio で接続するクライアント向け。
 uv run --package dynamic_prompt dynamic_prompt
 ```
 
-- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。公開 HTTP でパスワードが設定済みのときだけ、その URL に一時キーが付く。ルート `/` は今までどおり最新 1 件。stdio とパスワード未設定の公開は無認証のまま。
+- MCP サーバーと一緒にクイズ Web サーバー (`http://127.0.0.1:8765` 付近) が自動起動する。ポートは `8765–8767` のプールから空いているものを使う ([app_config.yaml](prompts/app_config.yaml) で変更可)。`send_quiz` / `send_free_quiz` は各クイズのフル URL（`/q/{スラッグ}`）を返す。ルート `/` は今までどおり最新 1 件。stdio のクイズは無認証のまま（`open`）。クラウドのクイズの入口は「このサーバー固有の認証フロー」を参照。
 - SQLite DB は既定で [server/vocab.db](server/vocab.db)。`DB_PATH` 環境変数で差し替え可能。
 - **注意**: `fastmcp run <path>` でファイルパスを渡すとツールが二重登録されて 0 個になる。エントリーポイント `dynamic_prompt` を直接呼ぶこと。
 
@@ -57,15 +58,18 @@ uv run --package dynamic_prompt dynamic_prompt
 | `PORT` / `HOST`                             | uvicorn のバインド先                                                                      |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | 設定されていれば `/mcp` を Google OAuth で保護する。未設定なら認証なし (ローカル開発向け) |
 | `SERVICE_URL`                               | OAuth コールバックの `base_url`。本番は公開 URL を指定                                    |
-| `DB_PATH`                                   | SQLite DB のパス。Cloud Run では GCS マウント上を指す                                     |
+| `ALLOWED_EMAILS`                            | `/mcp` に入れる学習者のメール（カンマ区切り）。OAuth 有効時に空なら誰も入れない           |
+| `ADMIN_EMAIL`                               | 管理者 1 人のメール。OAuth 有効時に `reload_config` を実行できるのはこの人だけ            |
+| `DATA_BACKEND`                              | 未設定なら SQLite。Cloud Run は `firestore`                                               |
+| `DB_PATH`                                   | SQLite DB のパス。Cloud Run では使わない（Firestore）                                     |
 
 HTTP モードでは単一ポートで以下を提供する。
 
-| Path                                           | 用途                                                                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `/mcp`                                         | MCP エンドポイント (OAuth 保護対象)                                                                                  |
-| `/health`                                      | ヘルスチェック (認証不要)                                                                                            |
-| `/` `/q/{slug}` `/events` `/api/*` `/static/*` | クイズ Web UI。`/q/{slug}` はその 1 件だけ。パスワード設定済みの公開 HTTP だけ、固定パスワードと一時キーで入口を守る |
+| Path                                           | 用途                                                                                                                       |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `/mcp`                                         | MCP エンドポイント (OAuth 保護対象)                                                                                        |
+| `/health`                                      | ヘルスチェック (認証不要)                                                                                                  |
+| `/` `/q/{slug}` `/events` `/api/*` `/static/*` | クイズ Web UI。`/q/{slug}` はその 1 件だけ。HTTP かつ Firestore では、クイズの所有者ごとのパスワードと一時キーで入口を守る |
 
 ## このサーバー固有の認証フロー
 
@@ -96,7 +100,16 @@ curl -X POST https://<SERVICE_URL>/register \
 
 **永続化の注意**: FastMCP は登録済みクライアント情報をファイルシステム (`~/.local/share/fastmcp/oauth-proxy/`) に保存する。Cloud Run のようにディスクが揮発する環境では `FASTMCP_HOME` を永続ボリューム (GCS マウント等) に向けないと、再起動のたびに「Client Not Registered」エラーが出る。
 
-完全なシーケンス図と各ステップの詳細は [infra/terraform/OAUTH_FLOW.md](infra/terraform/OAUTH_FLOW.md) を参照。
+完全なシーケンス図と各ステップの詳細は [docs/OAUTH_FLOW.md](docs/OAUTH_FLOW.md) を参照。
+
+### 複数の学習者
+
+- `/mcp` に入れるのは `ALLOWED_EMAILS` のメールだけ。OAuth 有効時に空なら誰も入れない。同意画面のテストユーザーでは絞らない。本番の増減は `terraform.tfvars` の `allowed_emails` を編集して apply する（[docs/INFRA.md](docs/INFRA.md#learners-and-the-administrator)。Console で環境変数だけ直すと次の apply で戻る）。
+- ツールはログインしたメールの語彙・クイズ・話題だけを読み書きする。学習言語（`determine_language`）は接続ごと。プロンプト YAML と `vocab_get_limit` などの設定は全員で共有する。
+- `reload_config` は `ADMIN_EMAIL` の人だけが成功する。他の学習者が呼んでも、断りの文が返るだけで設定は読み直さない。
+- クラウドのクイズは、クイズの所有者ごとのパスワードと一時キーで開く。クイズページへの Google ログインは無い。パスワードの無い学習者のクイズは開かない。パスワードは管理者が管理画面で学習者ごとに設定する。
+- 管理画面（`admin-web/`）は管理者 1 人だけが IAP 越しに入り、全学習者の全件を見る。学習者は入らない。
+- `GOOGLE_CLIENT_ID` の無い HTTP と stdio はメールが無いので、一人用のまま（所有者は空）。
 
 ## 設定のカスタマイズ
 

@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
 
+import { auth } from "@/auth";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
 import { ROOT_CONFIGS } from "@/lib/config-path";
 import { listLanguageConfigs } from "@/lib/gcs";
 
@@ -9,6 +12,8 @@ export const dynamic = "force-dynamic";
 
 async function openLanguage(formData: FormData) {
   "use server";
+  const session = await auth();
+  if (!adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL)) redirect("/login");
   const code = String(formData.get("code") ?? "").trim();
   if (!/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(code)) {
     redirect("/configs?error=code");
@@ -21,6 +26,8 @@ export default async function ConfigsPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  const session = await auth();
+  if (!adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL)) redirect("/login");
   const { error } = await searchParams;
   let languages: string[] = [];
   let listError: string | null = null;

@@ -11,6 +11,7 @@ const vocabItemSchema = z.object({
   status: z.string(),
   reviewed_at: z.string().nullable(),
   created_at: z.string().nullable(),
+  owner: z.string(),
 });
 
 export type AdminClientOptions = {
@@ -39,6 +40,7 @@ function toRecord(item: z.infer<typeof vocabItemSchema>): VocabRecord {
     status: isVocabStatus(item.status) ? item.status : "other",
     reviewedAt: emptyToNull(item.reviewed_at),
     createdAt: emptyToNull(item.created_at),
+    owner: item.owner,
   };
 }
 

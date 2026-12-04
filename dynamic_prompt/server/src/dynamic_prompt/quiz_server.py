@@ -18,7 +18,9 @@ from dynamic_prompt.quiz_gate import (
     access_mode,
     clear_failures,
     cookie_matches,
+    cookie_owner,
     cookie_secret,
+    deployment_can_gate,
     is_locked,
     matching_live_key,
     record_password_failure,
@@ -80,51 +82,64 @@ def _is_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
-def _slug_data_allowed(request: Request, slug: str) -> bool:
-    """ゲート中は、この世代のクッキーとそのスラッグの生きている一時キーが要る。"""
-    mode = access_mode()
-    if mode == "open":
-        return True
-    if mode != "gated":
-        return False
+def _slug_quiz(slug: str) -> tuple[str, dict] | None:
+    """スラッグのセッションと、その所有者。slug は全表で一意なので所有者を問わず引く。"""
+    quiz_repo = get_repo().quiz
+    owner = quiz_repo.slug_owner(slug)
+    if owner is None:
+        return None
+    quiz = quiz_repo.get_by_slug(slug, owner)
+    if not quiz:
+        return None
+    return owner, quiz
+
+
+def _allowed_slug_quiz(request: Request, slug: str) -> tuple[str, dict] | None:
+    """ゲート中は、slug の所有者のクッキー（今の世代）と、その slug の生きている一時キーが要る。"""
+    found = _slug_quiz(slug)
+    if found is None or not deployment_can_gate():
+        return found
+    owner, _quiz = found
+    cred = get_repo().gate.get_credential(owner)
+    if access_mode(owner, cred) != "gated":
+        return None
     now = utcnow()
-    cred = get_repo().gate.get_credential()
     if not cookie_matches(request.cookies.get(COOKIE_NAME), cred, now):
-        return False
-    return slug_has_live_key(slug, now)
+        return None
+    if not slug_has_live_key(slug, now):
+        return None
+    return found
 
 
 async def homepage(_request: Request) -> HTMLResponse:
-    mode = "open" if access_mode() == "open" else "idle"
+    mode = "idle" if deployment_can_gate() else "open"
     return HTMLResponse(_render_page(mode))
 
 
 async def quiz_page(request: Request) -> HTMLResponse:
     slug = request.path_params["slug"]
-    mode = access_mode()
-    if mode == "open":
+    if not deployment_can_gate():
         return HTMLResponse(_render_page("open"))
-    if mode != "gated":
+    found = _slug_quiz(slug)
+    if found is None:
+        return HTMLResponse("Not found", status_code=404)
+    owner, _quiz = found
+    cred = get_repo().gate.get_credential(owner)
+    if access_mode(owner, cred) != "gated":
         return HTMLResponse("Not found", status_code=404)
     now = utcnow()
     raw_key = request.query_params.get(TEMP_KEY_PARAM, "")
-    quiz = get_repo().quiz.get_by_slug(slug)
     if raw_key:
-        if quiz and matching_live_key(slug, raw_key, now):
+        if matching_live_key(slug, raw_key, now):
             return HTMLResponse(_render_page("password"))
         return HTMLResponse("Not found", status_code=404)
-    cred = get_repo().gate.get_credential()
-    if (
-        quiz
-        and cookie_matches(request.cookies.get(COOKIE_NAME), cred, now)
-        and slug_has_live_key(slug, now)
-    ):
+    if cookie_matches(request.cookies.get(COOKIE_NAME), cred, now) and slug_has_live_key(slug, now):
         return HTMLResponse(_render_page("shell"))
     return HTMLResponse("Not found", status_code=404)
 
 
 async def sse_endpoint(request: Request):
-    if access_mode() != "open":
+    if deployment_can_gate():
         return JSONResponse({}, status_code=404)
     from sse_starlette.sse import EventSourceResponse
 
@@ -153,7 +168,7 @@ def browser_submit_view(result: dict) -> dict:
 
 
 async def pending_quiz(_request: Request) -> JSONResponse:
-    if access_mode() != "open":
+    if deployment_can_gate():
         return JSONResponse({})
     data = get_repo().quiz.get_pending()
     if not data:
@@ -163,17 +178,19 @@ async def pending_quiz(_request: Request) -> JSONResponse:
 
 async def quiz_by_slug(request: Request) -> JSONResponse:
     slug = request.path_params["slug"]
-    if not _slug_data_allowed(request, slug):
+    found = _allowed_slug_quiz(request, slug)
+    if found is None:
         return JSONResponse({}, status_code=404)
-    data = get_repo().quiz.get_by_slug(slug)
-    if not data:
-        return JSONResponse({}, status_code=404)
+    _owner, data = found
     return JSONResponse(browser_quiz_view(data))
 
 
 async def unlock_quiz(request: Request) -> HTMLResponse | JSONResponse | RedirectResponse:
-    """一時キーが一致するときだけパスワードを照合する。成功するとクッキーを出してクエリを外す。"""
-    if access_mode() != "gated":
+    """slug の所有者のパスワードだけと照合する。一時キーが一致するときだけ照合する。
+
+    成功するとその所有者のクッキーを出してクエリを外す。
+    """
+    if not deployment_can_gate():
         return JSONResponse({}, status_code=404)
     slug = request.path_params["slug"]
     try:
@@ -184,28 +201,33 @@ async def unlock_quiz(request: Request) -> HTMLResponse | JSONResponse | Redirec
         return JSONResponse({}, status_code=404)
     password = body.get("password") if isinstance(body.get("password"), str) else ""
     raw_key = body.get("k") if isinstance(body.get("k"), str) else ""
-    now = utcnow()
-    quiz = get_repo().quiz.get_by_slug(slug)
-    if not quiz or not matching_live_key(slug, raw_key, now):
+    found = _slug_quiz(slug)
+    if found is None:
         return JSONResponse({}, status_code=404)
-    cred = get_repo().gate.get_credential()
+    owner, _quiz = found
+    cred = get_repo().gate.get_credential(owner)
+    if access_mode(owner, cred) != "gated":
+        return JSONResponse({}, status_code=404)
+    now = utcnow()
+    if not matching_live_key(slug, raw_key, now):
+        return JSONResponse({}, status_code=404)
     if is_locked(cred, now):
         return JSONResponse(
             {"error": "locked", "locked_until": cred.locked_until},
             status_code=429,
         )
     if not verify_password(password, cred.password_hash):
-        updated = record_password_failure(now)
+        updated = record_password_failure(now, owner=owner)
         if is_locked(updated, now):
             return JSONResponse(
                 {"error": "locked", "locked_until": updated.locked_until},
                 status_code=429,
             )
         return JSONResponse({"error": "invalid_password"}, status_code=401)
-    clear_failures()
+    clear_failures(owner=owner)
     secret = cookie_secret()
     expires_at = now + COOKIE_TTL
-    token = seal_cookie(cred.generation, expires_at, secret)
+    token = seal_cookie(cred.owner, cred.generation, expires_at, secret)
     response = RedirectResponse(url=f"/q/{slug}", status_code=303)
     response.set_cookie(
         COOKIE_NAME,
@@ -220,7 +242,7 @@ async def unlock_quiz(request: Request) -> HTMLResponse | JSONResponse | Redirec
 
 
 async def submit_answers(request: Request) -> JSONResponse:
-    if access_mode() != "open":
+    if deployment_can_gate():
         return JSONResponse({}, status_code=404)
     body = await request.json()
     session_id = body["session_id"]
@@ -231,25 +253,25 @@ async def submit_answers(request: Request) -> JSONResponse:
 
 async def submit_by_slug(request: Request) -> JSONResponse:
     slug = request.path_params["slug"]
-    if not _slug_data_allowed(request, slug):
+    found = _allowed_slug_quiz(request, slug)
+    if found is None:
         return JSONResponse({}, status_code=404)
-    data = get_repo().quiz.get_by_slug(slug)
-    if not data:
-        return JSONResponse({}, status_code=404)
+    owner, data = found
     body = await request.json()
-    result = get_repo().quiz.submit_answers(data["session_id"], body["answers"])
+    result = get_repo().quiz.submit_answers(data["session_id"], body["answers"], owner=owner)
     return JSONResponse(browser_submit_view(result))
 
 
 async def save_words(request: Request) -> JSONResponse:
-    mode = access_mode()
-    if mode == "closed":
-        return JSONResponse({"error": "not_found"}, status_code=404)
-    if mode == "gated":
-        now = utcnow()
-        cred = get_repo().gate.get_credential()
-        if not cookie_matches(request.cookies.get(COOKIE_NAME), cred, now):
+    """ゲート中はクッキーの所有者の語彙へ書く。条件の外は空の所有者。"""
+    owner = ""
+    if deployment_can_gate():
+        if not cookie_secret():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        found = cookie_owner(request.cookies.get(COOKIE_NAME), utcnow())
+        if found is None:
             return JSONResponse({"error": "unauthorized"}, status_code=401)
+        owner = found
     body = await request.json()
     lang = body.get("lang", "").strip()
     words_raw = body.get("words", "").strip()
@@ -264,7 +286,7 @@ async def save_words(request: Request) -> JSONResponse:
     if not word_list:
         return JSONResponse({"error": "No valid words provided"}, status_code=400)
 
-    saved = get_repo().vocab.save_words(lang, word_list, context)
+    saved = get_repo().vocab.save_words(lang, word_list, context, owner=owner)
     return JSONResponse({"saved": saved, "count": len(saved)})
 
 

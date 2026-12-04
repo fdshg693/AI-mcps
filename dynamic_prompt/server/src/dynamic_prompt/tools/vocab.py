@@ -8,7 +8,7 @@ from dynamic_prompt.repo.base import (
     STATUS_UNLEARNED,
     STATUS_WRONG,
 )
-from dynamic_prompt.session import session
+from dynamic_prompt.session import caller_email, session
 
 _STATUS_LABEL = {
     STATUS_UNLEARNED: "new",
@@ -29,7 +29,7 @@ def get_words() -> str:
     period = config_store.user_config.memory_test_period_hours
     limit = config_store.app_config.vocab_get_limit
 
-    rows = get_repo().vocab.get_review_pool(lang, limit, period)
+    rows = get_repo().vocab.get_review_pool(lang, limit, period, owner=caller_email())
 
     if not rows:
         return "No words available for review."
@@ -59,7 +59,7 @@ def save_words(words: str, context: str = "") -> str:
     if not items:
         return "No words provided."
 
-    saved = get_repo().vocab.save_words(lang, items, context)
+    saved = get_repo().vocab.save_words(lang, items, context, owner=caller_email())
 
     if not saved:
         return "No valid words to save."
@@ -88,6 +88,8 @@ def answer_words(correct: str = "", incorrect: str = "") -> str:
     if not correct_words and not incorrect_words:
         return "No words provided."
 
-    results = get_repo().vocab.process_answers(lang, correct_words, incorrect_words)
+    results = get_repo().vocab.process_answers(
+        lang, correct_words, incorrect_words, owner=caller_email()
+    )
 
     return "\n".join(results)

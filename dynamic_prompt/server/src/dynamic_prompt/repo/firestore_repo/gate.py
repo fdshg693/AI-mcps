@@ -1,14 +1,19 @@
-"""クイズ入口の Firestore 実装。資格情報は 1 文書。失敗回数の加算はトランザクション。"""
+"""クイズ入口の Firestore 実装。資格情報は所有者ごとに 1 文書。失敗回数の加算はトランザクション。"""
 
 from collections.abc import Callable
 
 from google.cloud import firestore
 
-from dynamic_prompt.repo.base import GateCredential, TempKey, admin_temp_key_view
-from dynamic_prompt.repo.firestore_repo.support import _GATE, _GATE_DOC, _TEMP_KEYS, _next_id
+from dynamic_prompt.repo.base import (
+    GateCredential,
+    TempKey,
+    admin_temp_key_view,
+    normalize_owner,
+)
+from dynamic_prompt.repo.firestore_repo.support import _GATE, _TEMP_KEYS, _gate_doc_id, _next_id
 
 
-def _credential_from_dict(data: dict | None) -> GateCredential:
+def _credential_from_dict(data: dict | None, owner: str) -> GateCredential:
     if not data:
         return GateCredential(
             password_hash=None,
@@ -16,6 +21,7 @@ def _credential_from_dict(data: dict | None) -> GateCredential:
             updated_at=None,
             failure_count=0,
             locked_until=None,
+            owner=owner,
         )
     return GateCredential(
         password_hash=data.get("password_hash") or None,
@@ -23,11 +29,13 @@ def _credential_from_dict(data: dict | None) -> GateCredential:
         updated_at=data.get("updated_at"),
         failure_count=int(data.get("failure_count") or 0),
         locked_until=data.get("locked_until"),
+        owner=owner,
     )
 
 
 def _credential_to_dict(cred: GateCredential) -> dict:
     return {
+        "owner": cred.owner,
         "password_hash": cred.password_hash,
         "generation": cred.generation,
         "updated_at": cred.updated_at,
@@ -48,24 +56,37 @@ def _temp_key_from_dict(data: dict) -> TempKey:
 
 
 class FirestoreQuizAccessRepo:
-    """資格情報は ``quiz_gate/credential`` の 1 文書。一時キーは別コレクション。
+    """資格情報は ``quiz_gate/{_gate_doc_id(owner)}``。一時キーは別コレクション。
 
+    旧 ``quiz_gate/credential`` は所有者を持たないので、誰の資格情報としても読まない。
     失敗回数の加算はトランザクション。一時キーの取得は ``slug`` の単一等価だけ。
     """
 
     def __init__(self, client: firestore.Client) -> None:
         self._client = client
 
-    def _credential_ref(self):
-        return self._client.collection(_GATE).document(_GATE_DOC)
+    def _credential_ref(self, owner: str):
+        return self._client.collection(_GATE).document(_gate_doc_id(owner))
 
-    def get_credential(self) -> GateCredential:
-        snap = self._credential_ref().get()
+    def get_credential(self, owner: str = "") -> GateCredential:
+        owner = normalize_owner(owner)
+        snap = self._credential_ref(owner).get()
         if not snap.exists:
-            return _credential_from_dict(None)
-        return _credential_from_dict(snap.to_dict())
+            return _credential_from_dict(None, owner)
+        return _credential_from_dict(snap.to_dict(), owner)
 
-    def set_password_hash(self, password_hash: str, now: str) -> GateCredential:
+    def list_credentials(self) -> list[GateCredential]:
+        creds = []
+        for snap in self._client.collection(_GATE).stream():
+            data = snap.to_dict() or {}
+            owner = data.get("owner")
+            if not isinstance(owner, str) or snap.id != _gate_doc_id(owner):
+                continue
+            creds.append(_credential_from_dict(data, owner))
+        creds.sort(key=lambda cred: cred.owner)
+        return creds
+
+    def set_password_hash(self, password_hash: str, now: str, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=password_hash,
@@ -73,11 +94,12 @@ class FirestoreQuizAccessRepo:
                 updated_at=now,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def revoke_password(self, now: str) -> GateCredential:
+    def revoke_password(self, now: str, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=None,
@@ -85,11 +107,14 @@ class FirestoreQuizAccessRepo:
                 updated_at=now,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def record_failure(self, lock_for: Callable[[int], str | None]) -> GateCredential:
+    def record_failure(
+        self, lock_for: Callable[[int], str | None], owner: str = ""
+    ) -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             count = current.failure_count + 1
             return GateCredential(
@@ -98,11 +123,12 @@ class FirestoreQuizAccessRepo:
                 updated_at=current.updated_at,
                 failure_count=count,
                 locked_until=lock_for(count),
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
-    def clear_failures(self) -> GateCredential:
+    def clear_failures(self, owner: str = "") -> GateCredential:
         def mutate(current: GateCredential) -> GateCredential:
             return GateCredential(
                 password_hash=current.password_hash,
@@ -110,9 +136,10 @@ class FirestoreQuizAccessRepo:
                 updated_at=current.updated_at,
                 failure_count=0,
                 locked_until=None,
+                owner=current.owner,
             )
 
-        return self._write_credential(mutate)
+        return self._write_credential(owner, mutate)
 
     def add_temp_key(
         self,
@@ -168,18 +195,19 @@ class FirestoreQuizAccessRepo:
         return views
 
     def _write_credential(
-        self, mutate: Callable[[GateCredential], GateCredential]
+        self, owner: str, mutate: Callable[[GateCredential], GateCredential]
     ) -> GateCredential:
-        ref = self._credential_ref()
+        owner = normalize_owner(owner)
+        ref = self._credential_ref(owner)
         transaction = self._client.transaction()
 
         @firestore.transactional
         def _apply(txn) -> dict:
             snap = ref.get(transaction=txn)
-            current = _credential_from_dict(snap.to_dict() if snap.exists else None)
+            current = _credential_from_dict(snap.to_dict() if snap.exists else None, owner)
             updated = mutate(current)
             payload = _credential_to_dict(updated)
             txn.set(ref, payload)
             return payload
 
-        return _credential_from_dict(_apply(transaction))
+        return _credential_from_dict(_apply(transaction), owner)

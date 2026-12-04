@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 手順は [README.md](README.md)。本番の Cloud Run は [docs/INFRA.md](../docs/INFRA.md) の `dynamic-prompt-admin`。
 
-- `src/auth.ts` / `src/proxy.ts` — Google サインインと、`login`・`api/auth` 以外の保護
+- `src/auth.ts` / `src/proxy.ts` — 本番は IAP の JWT（`x-goog-iap-jwt-assertion`）の email が `ADMIN_EMAIL` と一致すればセッションを作る。署名のないメールヘッダーでは判定しない。JWT が無いローカルは NextAuth の Google で、一致するメールだけ。空なら誰も入れない。許可リストは使わない。`api/auth` 以外を保護する
 - `src/lib/vocab.ts` — 語彙の一覧・更新・削除。管理 API を呼ぶ。Bearer はサーバだけ。更新は `status` と `context` だけ
 - `src/app/(app)/quizzes/` — クイズ入口。一覧も管理 API。パスワードとリンクの書き込みは `/api/quiz-gate` 経由で MCP の管理 API
 - `src/lib/gcs.ts` / `src/lib/mcp-client.ts` / `src/lib/save-config.ts` — YAML の保存と削除。`POST /admin/api/validate-config` が 200 のときだけ `gcs.ts` が書く、または消す。GCS クライアントの置き場所は変えない。400 や検証不能では保存も削除もしない。検証済みのあとに reload が失敗しても、保存または削除の結果は成功のまま。直下 3 ファイルと `languages/_default.yaml` は削除しない。バケットだけにあるファイルは、次の `task cloud:prompts:upload`（`gsutil rsync -r -d`）で消える。このコマンドは変えない

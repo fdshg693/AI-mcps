@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
-import { getGateStatus, listQuizzes } from "@/lib/quiz-gate";
-import { gateErrorMessage, type GateStatus, type QuizRow } from "@/lib/quiz-gate-format";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
+import { getGateStatuses, listQuizzes } from "@/lib/quiz-gate";
+import { gateErrorMessage, ownerStatuses, type GateStatus, type QuizRow } from "@/lib/quiz-gate-format";
 
 import { GatePanel } from "./gate-panel";
 import { QuizRow as QuizRowView } from "./quiz-row";
@@ -18,13 +20,13 @@ function explainStatusError(err: unknown): string {
 
 export default async function QuizzesPage() {
   const session = await auth();
-  const email = session?.user?.email;
+  const email = adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL);
   if (!email) redirect("/login");
 
-  let status: GateStatus | undefined;
+  let stored: GateStatus[] | undefined;
   let statusError: string | undefined;
   try {
-    status = await getGateStatus(email);
+    stored = await getGateStatuses(email);
   } catch (err) {
     statusError = explainStatusError(err);
   }
@@ -37,11 +39,19 @@ export default async function QuizzesPage() {
     listError = explainStatusError(err);
   }
 
+  const statuses = stored ? ownerStatuses(stored, (rows ?? []).map((row) => row.owner)) : undefined;
+  const activeOwners = new Set(
+    (statuses ?? []).filter((status) => status.state === "active").map((status) => status.owner),
+  );
+
   return (
     <section>
       <h1>クイズ</h1>
-      {status ? (
-        <GatePanel status={status} />
+      <p className="note">
+        パスワード・失敗回数・世代はクイズの所有者ごとです。ある人のパスワードは、その人のクイズだけを開きます。
+      </p>
+      {statuses ? (
+        <GatePanel statuses={statuses} />
       ) : (
         <article className="card">
           <h2>固定パスワード</h2>
@@ -62,6 +72,7 @@ export default async function QuizzesPage() {
             <thead>
               <tr>
                 <th>言語</th>
+                <th>所有者</th>
                 <th>タイトル</th>
                 <th>スラッグ</th>
                 <th>一時キー</th>
@@ -70,7 +81,7 @@ export default async function QuizzesPage() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <QuizRowView key={row.id} row={row} gateActive={status?.state === "active"} />
+                <QuizRowView key={row.id} row={row} gateActive={activeOwners.has(row.owner)} />
               ))}
             </tbody>
           </table>

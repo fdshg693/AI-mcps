@@ -26,12 +26,18 @@ from dynamic_prompt.repo import init_repo  # noqa: E402
 logger = logging.getLogger(__name__)
 
 
+def parse_allowed_emails(raw: str) -> set[str]:
+    """カンマ区切りの ``ALLOWED_EMAILS`` を小文字の集合にする。空要素は捨てる。"""
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
 class EmailAllowlistGoogleTokenVerifier(GoogleTokenVerifier):
     """Google トークン検証後に email を許可リストと照合する。
 
     親クラスが userinfo を取得して `claims["email"]` を埋めた上で、
     許可リストに含まれない場合は None を返す（= 認証失敗）。
     `userinfo.email` スコープが付与されていない場合も email が取れず拒否される。
+    許可リストが空なら、検証できたアカウントも拒否する。
     """
 
     def __init__(self, *, allowed_emails: set[str], **kwargs) -> None:
@@ -95,15 +101,13 @@ def main():
                 required_scopes=required_scopes,
             )
 
-            allowed_emails_env = os.environ.get("ALLOWED_EMAILS", "").strip()
-            if allowed_emails_env:
-                allowed = {e.strip().lower() for e in allowed_emails_env.split(",") if e.strip()}
-                provider._token_validator = EmailAllowlistGoogleTokenVerifier(
-                    allowed_emails=allowed,
-                    required_scopes=required_scopes,
-                )
-            else:
-                logger.warning("ALLOWED_EMAILS is not set: any Google account can authenticate.")
+            allowed = parse_allowed_emails(os.environ.get("ALLOWED_EMAILS", ""))
+            if not allowed:
+                logger.error("ALLOWED_EMAILS is empty: every Google account will be rejected.")
+            provider._token_validator = EmailAllowlistGoogleTokenVerifier(
+                allowed_emails=allowed,
+                required_scopes=required_scopes,
+            )
 
             mcp.auth = provider
 

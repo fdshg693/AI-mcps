@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
 import { listVocab, vocabErrorMessage } from "@/lib/vocab";
 import { STATUS_LABEL, VOCAB_STATUSES, isVocabStatus } from "@/lib/vocab-status";
 
@@ -14,7 +16,7 @@ export default async function VocabularyPage({
   searchParams: Promise<{ lang?: string; status?: string }>;
 }) {
   const session = await auth();
-  const email = session?.user?.email;
+  const email = adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL);
   if (!email) redirect("/login");
 
   const params = await searchParams;
@@ -64,6 +66,7 @@ export default async function VocabularyPage({
           <thead>
             <tr>
               <th>言語</th>
+              <th>所有者</th>
               <th>単語</th>
               <th>状態</th>
               <th>文脈</th>

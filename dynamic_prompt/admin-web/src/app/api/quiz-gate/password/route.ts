@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { proxyQuizGate } from "@/lib/quiz-gate";
-import { parseGateStatus, passwordBody, publicError } from "@/lib/quiz-gate-format";
+import { ownerBody, parseGateStatus, passwordBody, publicError } from "@/lib/quiz-gate-format";
 
 import { requireEmail } from "../guard";
 
@@ -9,6 +9,9 @@ export async function POST(request: Request) {
   const email = await requireEmail();
   if (email instanceof NextResponse) return email;
   const body: unknown = await request.json().catch(() => null);
+  if (!ownerBody(body)) {
+    return NextResponse.json({ error: "owner_required" }, { status: 400 });
+  }
   const password = passwordBody(body);
   if (!password) {
     return NextResponse.json({ error: "password_required" }, { status: 400 });

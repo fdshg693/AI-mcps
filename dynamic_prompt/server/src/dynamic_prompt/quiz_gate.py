@@ -1,8 +1,9 @@
 """クイズ入口の照合、クッキー、期限、失敗回数。
 
-ゲートが掛かるのは ``TRANSPORT=http`` かつ ``DATA_BACKEND=firestore`` かつ
-パスワードのハッシュがあるときだけ。期限とロックの段数はこのモジュールの定数で、
-プロンプト YAML には置かない。
+ゲートの条件は ``TRANSPORT=http`` かつ ``DATA_BACKEND=firestore``。その内側では、
+資格情報・クッキー・失敗回数・世代はクイズの所有者ごと。パスワードの無い所有者は
+``closed`` で、``open`` にはならない。条件の外（stdio、SQLite）は ``open``。
+期限とロックの段数はこのモジュールの定数で、プロンプト YAML には置かない。
 """
 
 from __future__ import annotations
@@ -71,29 +72,27 @@ def credential_state(cred: GateCredential) -> str:
     return "unset"
 
 
-def access_mode(cred: GateCredential | None = None) -> str:
-    """``open``（今までどおり）/ ``gated``（パスワードと一時キー）/ ``closed``（データを返さない）。
+def access_mode(owner: str = "", cred: GateCredential | None = None) -> str:
+    """所有者のクイズの入口。``open`` / ``gated``（パスワードと一時キー）/ ``closed``。
 
-    パスワード設定済みで署名鍵が無いときは ``closed``。
+    ゲート条件の外は所有者を見ずに ``open``。内側は、パスワードと署名鍵が揃えば
+    ``gated``、どちらかが無ければ ``closed``（データを返さない）。
     """
     if not deployment_can_gate():
         return "open"
-    cred = cred if cred is not None else get_repo().gate.get_credential()
-    if cred.password_hash:
-        if not cookie_secret():
-            return "closed"
+    cred = cred if cred is not None else get_repo().gate.get_credential(owner)
+    if cred.password_hash and cookie_secret():
         return "gated"
-    if cred.generation >= 1:
-        return "closed"
-    return "open"
+    return "closed"
 
 
 def warn_if_cookie_secret_missing() -> None:
     """署名できない状態でゲートを開けない。起動時に理由を出す。"""
     if not deployment_can_gate():
         return
-    cred = get_repo().gate.get_credential()
-    if cred.password_hash and not cookie_secret():
+    if cookie_secret():
+        return
+    if any(cred.password_hash for cred in get_repo().gate.list_credentials()):
         logger.warning(
             "QUIZ_COOKIE_SECRET is not set while a quiz password is configured; "
             "quiz data will not be served"
@@ -103,6 +102,7 @@ def warn_if_cookie_secret_missing() -> None:
 def public_credential(cred: GateCredential) -> dict:
     """管理 API が返す資格情報。ハッシュと平文は含めない。"""
     return {
+        "owner": cred.owner,
         "state": credential_state(cred),
         "generation": cred.generation,
         "updated_at": cred.updated_at,
@@ -157,14 +157,16 @@ def new_temp_key_raw() -> str:
     return secrets.token_urlsafe(32)
 
 
-def set_password(password: str, now: datetime | None = None) -> GateCredential:
+def set_password(password: str, now: datetime | None = None, *, owner: str = "") -> GateCredential:
     moment = now or utcnow()
-    return get_repo().gate.set_password_hash(hash_password(password), format_ts(moment))
+    return get_repo().gate.set_password_hash(
+        hash_password(password), format_ts(moment), owner=owner
+    )
 
 
-def revoke_password(now: datetime | None = None) -> GateCredential:
+def revoke_password(now: datetime | None = None, *, owner: str = "") -> GateCredential:
     moment = now or utcnow()
-    return get_repo().gate.revoke_password(format_ts(moment))
+    return get_repo().gate.revoke_password(format_ts(moment), owner=owner)
 
 
 def lock_deadline(failure_count: int, now: datetime) -> datetime | None:
@@ -177,7 +179,7 @@ def lock_deadline(failure_count: int, now: datetime) -> datetime | None:
     return now + chosen
 
 
-def record_password_failure(now: datetime | None = None) -> GateCredential:
+def record_password_failure(now: datetime | None = None, *, owner: str = "") -> GateCredential:
     moment = now or utcnow()
 
     def lock_for(count: int) -> str | None:
@@ -186,11 +188,11 @@ def record_password_failure(now: datetime | None = None) -> GateCredential:
             return None
         return format_ts(deadline)
 
-    return get_repo().gate.record_failure(lock_for)
+    return get_repo().gate.record_failure(lock_for, owner=owner)
 
 
-def clear_failures() -> GateCredential:
-    return get_repo().gate.clear_failures()
+def clear_failures(*, owner: str = "") -> GateCredential:
+    return get_repo().gate.clear_failures(owner=owner)
 
 
 def is_locked(cred: GateCredential, now: datetime) -> bool:
@@ -236,16 +238,18 @@ def slug_has_live_key(slug: str, now: datetime) -> bool:
     return any(temp_key_is_live(key, now) for key in get_repo().gate.keys_for_slug(slug))
 
 
-def seal_cookie(generation: int, expires_at: datetime, secret: str) -> str:
-    payload = f"{generation}.{int(expires_at.timestamp())}"
+def seal_cookie(owner: str, generation: int, expires_at: datetime, secret: str) -> str:
+    """所有者・世代・期限に署名する。所有者はドットを含まないよう base64url にする。"""
+    owner_part = _b64(owner.encode("utf-8"))
+    payload = f"{owner_part}.{generation}.{int(expires_at.timestamp())}"
     signature = hmac.new(
         secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256
     ).hexdigest()
     return f"{payload}.{signature}"
 
 
-def open_cookie(token: str, secret: str, now: datetime) -> int | None:
-    """署名と期限内なら世代を返す。改ざん・期限切れは None。"""
+def open_cookie(token: str, secret: str, now: datetime) -> tuple[str, int] | None:
+    """署名と期限内なら（所有者, 世代）を返す。改ざん・期限切れ・旧形式は None。"""
     if not token or not secret:
         return None
     payload, separator, signature = token.rpartition(".")
@@ -254,32 +258,48 @@ def open_cookie(token: str, secret: str, now: datetime) -> int | None:
     expected = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(signature, expected):
         return None
-    generation_text, dot, expiry_text = payload.partition(".")
-    if not dot:
+    parts = payload.split(".")
+    if len(parts) != 3:
         return None
+    owner_part, generation_text, expiry_text = parts
     try:
+        owner = _b64decode(owner_part).decode("utf-8")
         generation = int(generation_text)
         expiry = int(expiry_text)
-    except ValueError:
+    except (ValueError, TypeError, UnicodeDecodeError):
         return None
     if expiry <= int(now.timestamp()):
         return None
-    return generation
+    return owner, generation
 
 
 def cookie_matches(token: str | None, cred: GateCredential, now: datetime) -> bool:
-    """この世代のパスワードを通った証か。ハッシュが無い失効状態は一致しない。"""
+    """この所有者の、この世代のパスワードを通った証か。ハッシュが無い失効状態は一致しない。"""
     if not cred.password_hash:
         return False
-    secret = cookie_secret()
-    generation = open_cookie(token or "", secret, now)
-    return generation is not None and generation == cred.generation
+    opened = open_cookie(token or "", cookie_secret(), now)
+    if opened is None:
+        return False
+    owner, generation = opened
+    return owner == cred.owner and generation == cred.generation
 
 
-def gated_quiz_url(base_url: str, slug: str, session_id: int) -> str:
-    """ゲート中だけクエリに生の一時キーを載せる。それ以外はスラッグ URL のまま。"""
+def cookie_owner(token: str | None, now: datetime) -> str | None:
+    """今も有効なクッキーの所有者。世代が古い・パスワードが無いなら None。"""
+    opened = open_cookie(token or "", cookie_secret(), now)
+    if opened is None:
+        return None
+    owner, _generation = opened
+    cred = get_repo().gate.get_credential(owner)
+    if not cookie_matches(token, cred, now):
+        return None
+    return cred.owner
+
+
+def gated_quiz_url(base_url: str, slug: str, session_id: int, *, owner: str = "") -> str:
+    """所有者がゲート中のときだけクエリに生の一時キーを載せる。それ以外はスラッグ URL のまま。"""
     url = f"{base_url.rstrip('/')}/q/{slug}"
-    if access_mode() != "gated":
+    if access_mode(owner) != "gated":
         return url
     raw_key, _expires = issue_temp_key(slug, session_id)
     return f"{url}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"

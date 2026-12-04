@@ -23,7 +23,7 @@ from dynamic_prompt.quiz_gate import (
     utcnow,
 )
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.repo.base import VOCAB_STATUSES
+from dynamic_prompt.repo.base import VOCAB_STATUSES, normalize_owner
 
 logger = logging.getLogger(__name__)
 
@@ -143,11 +143,20 @@ async def _read_json(request: Request) -> dict | None:
     return body
 
 
+def _body_owner(body: dict | None) -> str | None:
+    """対象の所有者メール（小文字）。空文字はメールの無いプロセスの利用者。許可リストとは照合しない。"""
+    owner = body.get("owner") if body else None
+    if not isinstance(owner, str):
+        return None
+    return normalize_owner(owner)
+
+
 async def quiz_gate_state(request: Request) -> JSONResponse:
+    """保存済みの全所有者の資格情報。パスワード未設定の所有者は行を持たない。"""
     if not _authorized(request):
         return _deny(request, "quiz-gate")
     _log_request(request, "quiz-gate")
-    return JSONResponse(public_credential(get_repo().gate.get_credential()))
+    return JSONResponse([public_credential(cred) for cred in get_repo().gate.list_credentials()])
 
 
 async def quiz_gate_set_password(request: Request) -> JSONResponse:
@@ -155,10 +164,13 @@ async def quiz_gate_set_password(request: Request) -> JSONResponse:
         return _deny(request, "quiz-gate password")
     _log_request(request, "quiz-gate password")
     body = await _read_json(request)
+    owner = _body_owner(body)
+    if owner is None:
+        return JSONResponse({"error": "owner_required"}, status_code=400)
     password = body.get("password") if body else None
     if not isinstance(password, str) or not password.strip():
         return JSONResponse({"error": "password_required"}, status_code=400)
-    cred = set_password(password)
+    cred = set_password(password, owner=owner)
     return JSONResponse(public_credential(cred))
 
 
@@ -166,7 +178,10 @@ async def quiz_gate_revoke_password(request: Request) -> JSONResponse:
     if not _authorized(request):
         return _deny(request, "quiz-gate revoke")
     _log_request(request, "quiz-gate revoke")
-    cred = revoke_password()
+    owner = _body_owner(await _read_json(request))
+    if owner is None:
+        return JSONResponse({"error": "owner_required"}, status_code=400)
+    cred = revoke_password(owner=owner)
     return JSONResponse(public_credential(cred))
 
 
@@ -179,15 +194,17 @@ async def quiz_gate_issue_link(request: Request) -> JSONResponse:
     if not isinstance(slug, str) or not slug.strip():
         return JSONResponse({"error": "slug_required"}, status_code=400)
     slug = slug.strip()
-    quiz = get_repo().quiz.get_by_slug(slug)
+    quiz_repo = get_repo().quiz
+    owner = quiz_repo.slug_owner(slug)
+    quiz = quiz_repo.get_by_slug(slug, owner) if owner is not None else None
     if not quiz:
         return JSONResponse({"error": "not_found"}, status_code=404)
-    if access_mode() != "gated":
+    if access_mode(owner) != "gated":
         return JSONResponse({"error": "gate_inactive"}, status_code=409)
     raw_key, expires_at = issue_temp_key(slug, int(quiz["session_id"]))
     service = os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
     url = f"{service}/q/{slug}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
-    return JSONResponse({"url": url, "expires_at": expires_at, "slug": slug})
+    return JSONResponse({"url": url, "expires_at": expires_at, "slug": slug, "owner": owner})
 
 
 async def quiz_gate_revoke_link(request: Request) -> JSONResponse:
@@ -199,7 +216,7 @@ async def quiz_gate_revoke_link(request: Request) -> JSONResponse:
     if not isinstance(slug, str) or not slug.strip():
         return JSONResponse({"error": "slug_required"}, status_code=400)
     slug = slug.strip()
-    if get_repo().quiz.get_by_slug(slug) is None:
+    if get_repo().quiz.slug_owner(slug) is None:
         return JSONResponse({"error": "not_found"}, status_code=404)
     revoked = get_repo().gate.revoke_keys_for_slug(slug, format_ts(utcnow()))
     return JSONResponse({"slug": slug, "revoked": revoked})
@@ -298,6 +315,7 @@ def _quiz_admin_rows(sessions: list[dict], key_views: list[dict]) -> list[dict]:
                 "title": session.get("title") or "",
                 "slug": slug,
                 "created_at": session.get("created_at"),
+                "owner": session.get("owner") or "",
                 "keys": keys_by_slug.get(slug, []) if slug else [],
             }
         )
