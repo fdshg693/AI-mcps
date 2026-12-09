@@ -42,6 +42,10 @@ export async function writeConfig(relativePath: string, text: string): Promise<v
   });
 }
 
+export async function deleteConfig(relativePath: string): Promise<void> {
+  await client().bucket(getEnv().PROMPTS_BUCKET).file(objectPath(relativePath)).delete();
+}
+
 /** `languages/*.yaml` だけを返す。直下以外のオブジェクトは捨てる。 */
 export async function listLanguageConfigs(): Promise<string[]> {
   const root = prefix();

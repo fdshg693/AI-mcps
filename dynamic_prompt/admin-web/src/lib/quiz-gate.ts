@@ -1,9 +1,8 @@
 import { getEnv } from "@/env";
-import { openFirestore } from "@/lib/firestore";
 import {
   errorCode,
-  parseGateStatus,
-  quizRowsFromDocs,
+  parseGateStatuses,
+  parseQuizRows,
   type GateStatus,
   type QuizRow,
 } from "@/lib/quiz-gate-format";
@@ -75,25 +74,60 @@ export async function proxyQuizGate(action: QuizGateAction, options: ProxyOption
   }
 }
 
-export async function getGateStatus(email: string, options?: Omit<ProxyOptions, "email" | "body">): Promise<GateStatus> {
+/** 資格情報を保存済みの全所有者。パスワード未設定の所有者は含まない。 */
+export async function getGateStatuses(
+  email: string,
+  options?: Omit<ProxyOptions, "email" | "body">,
+): Promise<GateStatus[]> {
   const result = await proxyQuizGate("state", { email, ...options });
   if (result.status !== 200) {
     throw new Error(errorCode(result.body) ?? "gate_status_failed");
   }
-  const status = parseGateStatus(result.body);
-  if (!status) throw new Error("bad_gateway");
-  return status;
+  const statuses = parseGateStatuses(result.body);
+  if (!statuses) throw new Error("bad_gateway");
+  return statuses;
 }
 
-/** 一覧は Firestore を直接読む。`where` は重ねない。ハッシュは返さない。 */
-export async function listQuizzes(): Promise<QuizRow[]> {
-  const db = openFirestore();
-  const [sessions, keys] = await Promise.all([
-    db.collection("quiz_sessions").get(),
-    db.collection("quiz_temp_keys").get(),
-  ]);
-  return quizRowsFromDocs(
-    sessions.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
-    keys.docs.map((doc) => ({ id: doc.id, data: doc.data() })),
-  );
+/** 一覧は管理 API。ハッシュと正答はパーサが落とす。 */
+export async function listQuizzes(
+  email: string,
+  options?: Omit<ProxyOptions, "email" | "body">,
+): Promise<QuizRow[]> {
+  const env = options?.env ?? {
+    MCP_SERVICE_URL: getEnv().MCP_SERVICE_URL,
+    MCP_ADMIN_TOKEN: getEnv().MCP_ADMIN_TOKEN,
+  };
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const url = `${env.MCP_SERVICE_URL.replace(/\/$/, "")}/admin/api/quizzes`;
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${env.MCP_ADMIN_TOKEN}`,
+        "X-User-Email": email,
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (err) {
+    console.error("quiz list request failed", err instanceof Error ? err.name : "error");
+    throw new Error("mcp_unreachable");
+  }
+  const text = await response.text();
+  let body: unknown = {};
+  if (text) {
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch {
+      console.error(`quiz list returned non-json: ${response.status}`);
+      throw new Error("bad_gateway");
+    }
+  }
+  if (!response.ok) {
+    console.error(`quiz list failed: ${response.status} ${errorCode(body) ?? ""}`);
+    throw new Error(errorCode(body) ?? "bad_gateway");
+  }
+  const rows = parseQuizRows(body);
+  if (!rows) throw new Error("bad_gateway");
+  return rows;
 }

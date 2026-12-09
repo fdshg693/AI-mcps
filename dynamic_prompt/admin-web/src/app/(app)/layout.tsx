@@ -3,12 +3,14 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { auth, signOut } from "@/auth";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await auth();
-  const email = session?.user?.email;
+  const email = adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL);
   if (!email) redirect("/login");
 
   return (

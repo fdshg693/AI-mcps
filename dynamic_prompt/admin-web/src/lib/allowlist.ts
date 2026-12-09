@@ -1,22 +1,25 @@
-/** 許可リストは小文字一致。空なら全員拒否する。 */
-export function isAllowedEmail(email: string | null | undefined, allowlistRaw: string): boolean {
-  if (!email) return false;
-  const allowed = new Set(
-    allowlistRaw
-      .split(",")
-      .map((item) => item.trim().toLowerCase())
-      .filter((item) => item.length > 0),
-  );
-  if (allowed.size === 0) return false;
-  return allowed.has(email.trim().toLowerCase());
+/** 管理者は `ADMIN_EMAIL` 1 人。空なら誰も入れない。比較は小文字。リストには分割しない。 */
+export function isAdminEmail(email: string | null | undefined, adminEmailRaw: string): boolean {
+  const admin = adminEmailRaw.trim().toLowerCase();
+  if (!admin || !email) return false;
+  return email.trim().toLowerCase() === admin;
 }
 
-/** `email_verified === false` は拒否。未設定は許可リストだけを見る。 */
+/** セッションに載せる管理者メール。管理者でなければ null。 */
+export function adminSessionEmail(
+  email: string | null | undefined,
+  adminEmailRaw: string,
+): string | null {
+  if (!isAdminEmail(email, adminEmailRaw)) return null;
+  return email!.trim().toLowerCase();
+}
+
+/** Google サインイン。`email_verified === false` は拒否。未設定はメールの一致だけを見る。 */
 export function canSignIn(
   email: string | null | undefined,
   emailVerified: unknown,
-  allowlistRaw: string,
+  adminEmailRaw: string,
 ): boolean {
   if (emailVerified === false) return false;
-  return isAllowedEmail(email, allowlistRaw);
+  return isAdminEmail(email, adminEmailRaw);
 }

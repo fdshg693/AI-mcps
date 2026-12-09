@@ -252,8 +252,30 @@ th {
 
 .file-list {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.9rem;
   margin: 0.5rem 0 1rem;
+}
+
+.file-entry {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.file-entry .note,
+.file-facts .note,
+.config-facts .note {
+  margin: 0;
+}
+
+.file-facts {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.config-facts {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0 0 0.75rem;
 }
 
 .editor-head {

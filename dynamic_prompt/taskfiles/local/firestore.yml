@@ -21,7 +21,7 @@ tasks:
     desc: エミュレータを起動し、契約テストを sqlite と firestore で走らせる
     cmds:
       - task: up
-      - cmd: uv run --project . pytest src/dynamic_prompt/tests/test_repo_contract.py -v
+      - cmd: uv run --project . pytest server/tests/test_repo_contract.py -v
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
           GOOGLE_CLOUD_PROJECT: dynamic-prompt-mcp-test
@@ -31,7 +31,7 @@ tasks:
     desc: SQLite からエミュレータへ語彙を移す
     cmds:
       - task: up
-      - cmd: uv run --project . python -m dynamic_prompt.migrate_to_firestore --source src/dynamic_prompt/vocab.db --project dynamic-prompt-mcp-test
+      - cmd: uv run --project . python -m dynamic_prompt.migrate_to_firestore --source server/vocab.db --project dynamic-prompt-mcp-test
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
           GOOGLE_CLOUD_PROJECT: dynamic-prompt-mcp-test

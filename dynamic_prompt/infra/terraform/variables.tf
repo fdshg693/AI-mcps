@@ -32,7 +32,7 @@ variable "service_url" {
 }
 
 variable "allowed_emails" {
-  description = "MCP 接続を許可する Google アカウントのメールアドレス（カンマ区切り）。空文字なら全 Google アカウント許可"
+  description = "MCP に入れる学習者の Google メール（カンマ区切り）。MCP の ALLOWED_EMAILS にだけ渡し、管理 Web の入場には使わない。空なら OAuth 有効な MCP は誰も入れない。apply 前に空でないことを確かめる。Console で環境変数だけ直すと次の apply でこの値に戻る"
   type        = string
   default     = ""
 }
@@ -61,7 +61,7 @@ variable "nextauth_secret" {
 }
 
 variable "admin_google_client_id" {
-  description = "管理 Web 専用の Google OAuth クライアント ID。MCP 本体の google_client_id とは分ける"
+  description = "管理 Web（NextAuth）の Google OAuth クライアント ID。google_client_id と同じクライアントでも、別のクライアントでもよい。IAP 用のカスタムクライアントとは別"
   type        = string
 }
 
@@ -69,6 +69,16 @@ variable "admin_google_client_secret" {
   description = "管理 Web 専用の Google OAuth クライアントシークレット。terraform.tfvars に置き、コミットしない"
   type        = string
   sensitive   = true
+}
+
+variable "admin_email" {
+  description = "管理 Web に入れる管理者 1 人のメール。IAP のメンバー（user:）と、アプリが検証済み JWT の email と照合する値。MCP の ADMIN_EMAIL にも渡す。許可リストとは別。秘密ではない。空では誰も入れない"
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.admin_email)) > 0 && !strcontains(var.admin_email, ",") && !strcontains(var.admin_email, " ")
+    error_message = "admin_email は管理者 1 人のメールです。カンマ区切りのリストにはしません。"
+  }
 }
 
 variable "admin_service_url" {

@@ -16,6 +16,7 @@ export type VocabRecord = {
   status: VocabStatus | "other";
   reviewedAt: string | null;
   createdAt: string | null;
+  owner: string;
 };
 
 export function isVocabStatus(value: string): value is VocabStatus {

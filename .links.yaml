@@ -8,6 +8,12 @@ links:
   - path: .claude/skills/committing
     target: maintenance/plugin/skills/committing
     why: commit procedure and lefthook wrapper (two-step submodule commit)
+  - path: .claude/skills/gdev-docs
+    target: tools/_plugin/my-tools/skills/gdev-docs
+    why: look up official GCP and Workspace docs with the gdevdocs CLI
+  - path: .claude/skills/crafting-learning-prompts
+    target: skills/plugins/coding/skills/crafting-learning-prompts
+    why: turn code in this submodule into generalized learning prompts for an external chat
   - path: _umbrella/maintenance-docs
     target: maintenance/docs
     why: repository conventions (repo-layout.md decides what belongs in mcps/)

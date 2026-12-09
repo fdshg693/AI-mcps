@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { proxyQuizGate } from "./quiz-gate";
+import { getGateStatuses, listQuizzes, proxyQuizGate } from "./quiz-gate";
 
 const env = {
   MCP_SERVICE_URL: "http://127.0.0.1:8080/",
@@ -13,12 +13,13 @@ describe("proxyQuizGate", () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
     const result = await proxyQuizGate("password", {
       email: "a@example.com",
-      body: { password: "secret-value" },
+      body: { owner: "b@example.com", password: "secret-value" },
       env,
       fetchImpl: async (url, init) => {
         calls.push({ url, init });
         return new Response(
           JSON.stringify({
+            owner: "b@example.com",
             state: "active",
             generation: 1,
             updated_at: "2024-06-01 00:00:00",
@@ -35,7 +36,10 @@ describe("proxyQuizGate", () => {
     const headers = calls[0]?.init?.headers as Record<string, string>;
     assert.equal(headers.Authorization, "Bearer token-value");
     assert.equal(headers["X-User-Email"], "a@example.com");
-    assert.equal(calls[0]?.init?.body, JSON.stringify({ password: "secret-value" }));
+    assert.equal(
+      calls[0]?.init?.body,
+      JSON.stringify({ owner: "b@example.com", password: "secret-value" }),
+    );
     assert.equal(JSON.stringify(result).includes("token-value"), false);
     assert.equal(JSON.stringify(result).includes("secret-value"), false);
     assert.equal(result.status, 200);
@@ -69,5 +73,96 @@ describe("proxyQuizGate", () => {
     });
     assert.deepEqual(result, { status: 502, body: { error: "mcp_unreachable" } });
     assert.equal(JSON.stringify(result).includes("ECONNREFUSED"), false);
+  });
+});
+
+describe("getGateStatuses", () => {
+  it("returns every stored owner and rejects a single-object body", async () => {
+    const statuses = await getGateStatuses("a@example.com", {
+      env,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify([
+            {
+              owner: "b@example.com",
+              state: "revoked",
+              generation: 2,
+              updated_at: null,
+              failure_count: 0,
+              locked_until: null,
+            },
+          ]),
+          { status: 200 },
+        ),
+    });
+    assert.deepEqual(
+      statuses.map((status) => [status.owner, status.state]),
+      [["b@example.com", "revoked"]],
+    );
+
+    await assert.rejects(
+      getGateStatuses("a@example.com", {
+        env,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              state: "active",
+              generation: 1,
+              updated_at: null,
+              failure_count: 0,
+              locked_until: null,
+            }),
+            { status: 200 },
+          ),
+      }),
+      /bad_gateway/,
+    );
+  });
+});
+
+describe("listQuizzes", () => {
+  it("calls the quiz list with the bearer and does not return the token", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const rows = await listQuizzes("a@example.com", {
+      env,
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return new Response(
+          JSON.stringify([
+            {
+              id: 9,
+              lang: "fr",
+              title: "Newer",
+              slug: "slug-new",
+              created_at: "2024-06-01 00:00:00",
+              owner: "b@example.com",
+              keys: [{ expires_at: "2024-06-02 00:00:00", revoked: false, key_hash: "deadbeef" }],
+            },
+          ]),
+          { status: 200 },
+        );
+      },
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.url, "http://127.0.0.1:8080/admin/api/quizzes");
+    const headers = calls[0]?.init?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Bearer token-value");
+    assert.equal(headers["X-User-Email"], "a@example.com");
+    assert.equal(calls[0]?.init?.method, "GET");
+    assert.equal(JSON.stringify(rows).includes("token-value"), false);
+    assert.equal(JSON.stringify(rows).includes("deadbeef"), false);
+    assert.equal(JSON.stringify(rows).includes("key_hash"), false);
+    assert.deepEqual(rows, [
+      {
+        id: "9",
+        lang: "fr",
+        title: "Newer",
+        slug: "slug-new",
+        createdAt: "2024-06-01 00:00:00",
+        owner: "b@example.com",
+        keys: [{ expiresAt: "2024-06-02 00:00:00", revoked: false }],
+      },
+    ]);
   });
 });

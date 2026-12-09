@@ -3,8 +3,9 @@ terraform {
 
   required_providers {
     google = {
-      source  = "hashicorp/google"
-      version = "~> 6.0"
+      source = "hashicorp/google"
+      # Cloud Run の iap_enabled は 7.21.0 で追加された。7.20 以前には無い。
+      version = "~> 7.21"
     }
   }
 }
@@ -20,6 +21,7 @@ resource "google_project_service" "apis" {
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "firestore.googleapis.com",
+    "iap.googleapis.com",
   ])
 
   service            = each.value

@@ -10,6 +10,7 @@ resource "google_cloud_run_v2_service" "admin" {
   # 管理 Web が壊れても MCP は戻さない。このサービスだけ消せるようにする。
   deletion_protection = false
   launch_stage        = "GA"
+  iap_enabled         = true
 
   template {
     service_account = google_service_account.admin.email
@@ -54,8 +55,12 @@ resource "google_cloud_run_v2_service" "admin" {
         value = var.admin_google_client_secret
       }
       env {
-        name  = "ALLOWED_EMAILS"
-        value = var.allowed_emails
+        name  = "ADMIN_EMAIL"
+        value = var.admin_email
+      }
+      env {
+        name  = "IAP_AUDIENCE"
+        value = "/projects/${data.google_project.current.number}/locations/${var.region}/services/dynamic-prompt-admin"
       }
       env {
         name  = "MCP_SERVICE_URL"

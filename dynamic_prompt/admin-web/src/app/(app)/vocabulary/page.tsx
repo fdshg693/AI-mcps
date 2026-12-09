@@ -1,4 +1,9 @@
-import { listVocab } from "@/lib/firestore";
+import { redirect } from "next/navigation";
+
+import { auth } from "@/auth";
+import { getEnv } from "@/env";
+import { adminSessionEmail } from "@/lib/allowlist";
+import { listVocab, vocabErrorMessage } from "@/lib/vocab";
 import { STATUS_LABEL, VOCAB_STATUSES, isVocabStatus } from "@/lib/vocab-status";
 
 import { VocabRow } from "./vocab-row";
@@ -10,18 +15,22 @@ export default async function VocabularyPage({
 }: {
   searchParams: Promise<{ lang?: string; status?: string }>;
 }) {
+  const session = await auth();
+  const email = adminSessionEmail(session?.user?.email, getEnv().ADMIN_EMAIL);
+  if (!email) redirect("/login");
+
   const params = await searchParams;
   const lang = params.lang?.trim() ?? "";
   const status = params.status && isVocabStatus(params.status) ? params.status : "";
 
   let rows: Awaited<ReturnType<typeof listVocab>>;
   try {
-    rows = await listVocab({
+    rows = await listVocab(email, {
       lang,
       status,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Firestore に接続できません";
+    const message = vocabErrorMessage(err);
     return (
       <section className="card">
         <h1>語彙</h1>
@@ -57,6 +66,7 @@ export default async function VocabularyPage({
           <thead>
             <tr>
               <th>言語</th>
+              <th>所有者</th>
               <th>単語</th>
               <th>状態</th>
               <th>文脈</th>

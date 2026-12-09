@@ -1,6 +1,6 @@
 # MCP ツール一覧
 
-dynamic_prompt が公開している 14 個の MCP ツールと、それらの呼び出し順・依存関係をまとめる。引数の細かい仕様は変わりやすいので、ここではツールの**役割**と**他ツールとの関係**だけを扱う。実際のシグネチャは [tools/](src/dynamic_prompt/tools/) 各モジュールの docstring を参照すること。
+dynamic_prompt が公開している 14 個の MCP ツールと、それらの呼び出し順・依存関係をまとめる。引数の細かい仕様は変わりやすいので、ここではツールの**役割**と**他ツールとの関係**だけを扱う。実際のシグネチャは [tools/](server/src/dynamic_prompt/tools/) 各モジュールの docstring を参照すること。
 
 ## カテゴリ別早見表
 
@@ -32,13 +32,21 @@ dynamic_prompt が公開している 14 個の MCP ツールと、それらの�
 
 `determine_language` で言語をセットしないと、語彙・クイズ・話題系のツールはすべてエラーになる (`session.lang_is_set` チェック)。
 
+## 複数の学習者（クラウドの HTTP）
+
+- Google ログインのある MCP では、語彙・クイズ・話題のツールは呼び出し元のメールの行だけを読み書きする。他人の単語・クイズ・話題は取得にも更新にも出てこない。
+- セッション ID を取るツール（`score_free_answers`、`reissue_quiz_link`）に他人のセッション ID を渡すと、存在しないときと同じ「No quiz session」が返る。
+- 学習言語は MCP の接続ごと。別の接続（別の学習者、または同じ人の別の会話）では `determine_language` をやり直す。
+- 設定 YAML と `vocab_get_limit` などは全員で共有する。
+- stdio と、Google ログインの無い HTTP にはメールが無い。絞りは掛からず、一人用のまま。
+
 ---
 
 ## セッション初期化
 
 ### `get_instruction(name)`
 
-YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instructions.yaml)) で定義された指示文を取得して AI に渡す。`init` / `general` などの instruction 名を引数に取る。
+YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定義された指示文を取得して AI に渡す。`init` / `general` などの instruction 名を引数に取る。
 
 - **役割**: AI に「今このセッションで何をすべきか」をユーザー設定 (母語など) や言語プロファイル (教え方ガイドなど) と一緒に渡す。
 - **依存**: `requires_language: true` の指示は `determine_language` 後でないと取得できない (例外メッセージで案内される)。
@@ -48,7 +56,7 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 
 セッションの学習対象言語を設定する。言語コード (`en`)・正式名 (`English`)・別名 (`英語`) のいずれでも受け付ける。
 
-- **役割**: 以降のツールすべてが参照する「現在の対象言語」を確定する。
+- **役割**: 以降のツールすべてが参照する「現在の対象言語」を確定する。言語は MCP の接続ごとに持ち、プロセス全体では共有しない（同時に使う学習者の言語は入れ替わらない）。接続が切れると消える。
 - **依存**: なし (最初に呼ぶべきツール)。
 - **未登録言語**: `languages/` に YAML がない言語を渡すと `_default.yaml` のプロファイルにフォールバックする (動作はするが教え方ガイドは汎用)。
 
@@ -76,10 +84,10 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 
 ### `get_words()`
 
-復習対象の単語をランダムに取得する。返却件数は [app_config.yaml](src/dynamic_prompt/prompts/app_config.yaml) の `vocab_get_limit`。
+復習対象の単語をランダムに取得する。返却件数は [app_config.yaml](prompts/app_config.yaml) の `vocab_get_limit`。
 
 - **役割**: クイズ・復習のネタを AI に供給する。
-- **絞り込みルール**: `new` と `needs practice` は常に対象。`review` は `reviewed_at` から `memory_test_period_hours` ([user_config.yaml](src/dynamic_prompt/prompts/user_config.yaml)) 経過した単語のみ対象 (= 一度正解した単語は時間を置いて再出題)。
+- **絞り込みルール**: `new` と `needs practice` は常に対象。`review` は `reviewed_at` から `memory_test_period_hours` ([user_config.yaml](prompts/user_config.yaml)) 経過した単語のみ対象 (= 一度正解した単語は時間を置いて再出題)。
 - **連携先**: ここで得た単語を AI が `send_quiz` / `send_free_quiz` のネタにする。
 
 ### `answer_words(correct, incorrect)`
@@ -107,7 +115,7 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 選択式クイズをブラウザに送信する。選択肢の順序はツール内でシャッフルされ、AI 側は「正解を先頭に置く」だけでよい。
 
 - **役割**: 選択式クイズの出口。DB 保存と SSE プッシュを同時に行う。
-- **戻り値**: その 1 件を開くフル URL（`/q/{スラッグ}`）。HTTP モードは `SERVICE_URL`、stdio は起動中ポートの `http://127.0.0.1:{port}`。セッション ID も残る。パスワードや正答は含まない。公開 HTTP でパスワードが設定済みのときだけ、URL に短命の一時キー（`?k=`）が付く。stdio とパスワード未設定の公開には付かない。
+- **戻り値**: その 1 件を開くフル URL（`/q/{スラッグ}`）。HTTP モードは `SERVICE_URL`、stdio は起動中ポートの `http://127.0.0.1:{port}`。セッション ID も残る。パスワードや正答は含まない。HTTP かつ Firestore で、呼び出し元にパスワードが設定済みのときだけ、URL に短命の一時キー（`?k=`）が付く。呼び出し元にパスワードが無いときは保存だけして、「このアカウントにパスワードが無いので、管理者が設定するまで開かない」という一文を足す。stdio にはキーは付かない。
 - **採点**: ブラウザで回答送信した瞬間に Web サーバーが正誤判定して DB に書き込む (AI の介在不要)。
 - **次に呼ぶべきツール**: ユーザーが回答した後 `get_quiz_results`。
 
@@ -143,14 +151,14 @@ YAML テンプレート ([instructions.yaml](src/dynamic_prompt/prompts/instruct
 自由回答クイズをブラウザに送信する。各問は `model_answer` (模範解答) をセットで持ち、後の採点時に AI が参照する。
 
 - **役割**: 自由回答ループの入口。
-- **戻り値**: 選択式と同じく、その 1 件のフル URL（`/q/{スラッグ}`）。ゲート中は一時キーが付く。模範解答はツール戻り値にもブラウザへの配信にも含めない。採点時は `get_unscored_quizzes` が模範解答を返す。
+- **戻り値**: 選択式と同じく、その 1 件のフル URL（`/q/{スラッグ}`）。呼び出し元がゲート中なら一時キーが付き、パスワードが無ければ開かない旨の一文が付く。模範解答はツール戻り値にもブラウザへの配信にも含めない。採点時は `get_unscored_quizzes` が模範解答を返す。
 
 ### `reissue_quiz_link(session_id)`
 
 期限が切れたリンクを、同じセッションに新しい一時キーを足して開き直す。問題は複製しない。
 
 - **役割**: 会話の側からリンクを再発行する。パスワードの設定や失効は管理 API の仕事で、このツールはパスワードを返さない。
-- **戻り値**: ゲート中は `?k=` 付きの新しい URL。ゲートが無いときはキー無しのスラッグ URL。失効中は URL を返さない。古いキーは期限か個別失効まで残ってよい。
+- **戻り値**: ゲート中は `?k=` 付きの新しい URL。ゲートが無いとき（stdio、SQLite）はキー無しのスラッグ URL。呼び出し元にパスワードが無い（未設定または失効）ときは URL を返さない。他人のセッション ID は「No quiz session」。古いキーは期限か個別失効まで残ってよい。
 - **重要**: 送信した直後は採点されない。**必ず後で** `get_unscored_quizzes` → `score_free_answers` を呼ぶこと (ツールの返却メッセージにも次手順が書かれている)。
 
 ### `get_unscored_quizzes(limit)`
@@ -194,7 +202,7 @@ AI が物語生成タスク (instructions.yaml の story 系指示) で同じ話
 
 ### `reload_config()`
 
-外部 YAML を TTL を待たずに読み直す。
+外部 YAML を TTL を待たずに読み直す。設定のキャッシュは全学習者で共有なので、Google ログインのある MCP では `ADMIN_EMAIL` と一致する呼び出し元だけが成功する。それ以外は「restricted to the administrator」と返し、読み直さない（`ADMIN_EMAIL` が空なら誰も成功しない）。ツール一覧には全員に出る。stdio と Google ログインの無い HTTP は今までどおり実行できる。
 
 ---
 
@@ -219,4 +227,4 @@ AI が物語生成タスク (instructions.yaml の story 系指示) で同じ話
 12. answer_words(correct=..., incorrect=...)  ← 状態遷移を反映
 ```
 
-この一連の流れはツールが直接強制しているわけではなく、`get_instruction` で返される指示文 ([instructions.yaml](src/dynamic_prompt/prompts/instructions.yaml)) が AI に守らせる前提になっている。
+この一連の流れはツールが直接強制しているわけではなく、`get_instruction` で返される指示文 ([instructions.yaml](prompts/instructions.yaml)) が AI に守らせる前提になっている。
