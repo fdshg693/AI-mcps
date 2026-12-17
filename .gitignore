@@ -35,7 +35,7 @@ __pycache__/
 *.py[cod]
 node_modules/
 logs/
-# skill-tools feedback (`--fb`)
+# skill-tools feedback (`skill-tools feedback add`)
 fb/
 
 # caches and local databases
