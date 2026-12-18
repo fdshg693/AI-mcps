@@ -75,9 +75,8 @@ def _migration_003(db: sqlite3.Connection) -> None:
             db.execute("ALTER TABLE quiz_questions ADD COLUMN model_answer TEXT DEFAULT NULL")
         if not _column_exists(db, "quiz_questions", "user_answer_text"):
             db.execute("ALTER TABLE quiz_questions ADD COLUMN user_answer_text TEXT DEFAULT NULL")
-    if _table_exists(db, "quiz_sessions"):
-        if not _column_exists(db, "quiz_sessions", "scored_at"):
-            db.execute("ALTER TABLE quiz_sessions ADD COLUMN scored_at TEXT DEFAULT NULL")
+    if _table_exists(db, "quiz_sessions") and not _column_exists(db, "quiz_sessions", "scored_at"):
+        db.execute("ALTER TABLE quiz_sessions ADD COLUMN scored_at TEXT DEFAULT NULL")
 
 
 def _migration_004(db: sqlite3.Connection) -> None:

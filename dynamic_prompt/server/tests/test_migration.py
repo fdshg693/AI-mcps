@@ -91,7 +91,7 @@ class TestSchemaVersion:
             "SELECT version, description FROM schema_version ORDER BY version"
         ).fetchall()
         assert len(rows) == len(_MIGRATIONS)
-        for (ver, desc), (expected_ver, expected_desc, _) in zip(rows, _MIGRATIONS):
+        for (ver, desc), (expected_ver, expected_desc, _) in zip(rows, _MIGRATIONS, strict=False):
             assert ver == expected_ver
             assert desc == expected_desc
         db.close()

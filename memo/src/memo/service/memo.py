@@ -144,7 +144,7 @@ def delete_memo(user_id: int, memo_id: int) -> bool:
 
 def _cosine(a: list[float], b: list[float]) -> float:
     """2ベクトルのコサイン類似度。いずれかがゼロベクトルなら 0.0。"""
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     if na == 0.0 or nb == 0.0:

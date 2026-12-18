@@ -208,10 +208,8 @@ def process_answers_db(
     owner = normalize_owner(owner)
     results: list[str] = []
     with _connect_db() as db:
-        for w in correct:
-            results.append(_process_answer(db, lang, w, True, owner))
-        for w in incorrect:
-            results.append(_process_answer(db, lang, w, False, owner))
+        results.extend(_process_answer(db, lang, w, True, owner) for w in correct)
+        results.extend(_process_answer(db, lang, w, False, owner) for w in incorrect)
     return results
 
 

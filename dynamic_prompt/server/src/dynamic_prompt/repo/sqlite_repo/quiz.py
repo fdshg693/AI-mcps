@@ -82,7 +82,7 @@ def submit_quiz_answers(session_id: int, answers: list, owner: str = "") -> dict
         mc_total = 0
         has_free = False
         details = []
-        for row, user_ans in zip(rows, answers):
+        for row, user_ans in zip(rows, answers, strict=False):
             if row["question_type"] == "free":
                 has_free = True
                 db.execute(

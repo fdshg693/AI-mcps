@@ -148,11 +148,8 @@ class FirestoreVocabRepo:
     ) -> list[str]:
         """正答・誤答にステータス遷移を適用し、結果メッセージのリストを返す。"""
         owner = normalize_owner(owner)
-        results: list[str] = []
-        for w in correct:
-            results.append(self._process_answer(lang, w, True, owner))
-        for w in incorrect:
-            results.append(self._process_answer(lang, w, False, owner))
+        results: list[str] = [self._process_answer(lang, w, True, owner) for w in correct]
+        results.extend(self._process_answer(lang, w, False, owner) for w in incorrect)
         return results
 
     def _process_answer(self, lang: str, word: str, is_correct: bool, owner: str) -> str:
