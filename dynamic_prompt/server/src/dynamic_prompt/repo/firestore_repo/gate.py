@@ -11,6 +11,7 @@ from dynamic_prompt.repo.base import (
     normalize_owner,
 )
 from dynamic_prompt.repo.firestore_repo.support import _GATE, _TEMP_KEYS, _gate_doc_id, _next_id
+from dynamic_prompt.repo.gate_credentials import CredentialWritesMixin
 
 
 def _credential_from_dict(data: dict | None, owner: str) -> GateCredential:
@@ -55,7 +56,7 @@ def _temp_key_from_dict(data: dict) -> TempKey:
     )
 
 
-class FirestoreQuizAccessRepo:
+class FirestoreQuizAccessRepo(CredentialWritesMixin):
     """資格情報は ``quiz_gate/{_gate_doc_id(owner)}``。一時キーは別コレクション。
 
     旧 ``quiz_gate/credential`` は所有者を持たないので、誰の資格情報としても読まない。
@@ -85,61 +86,6 @@ class FirestoreQuizAccessRepo:
             creds.append(_credential_from_dict(data, owner))
         creds.sort(key=lambda cred: cred.owner)
         return creds
-
-    def set_password_hash(self, password_hash: str, now: str, owner: str = "") -> GateCredential:
-        def mutate(current: GateCredential) -> GateCredential:
-            return GateCredential(
-                password_hash=password_hash,
-                generation=current.generation + 1,
-                updated_at=now,
-                failure_count=0,
-                locked_until=None,
-                owner=current.owner,
-            )
-
-        return self._write_credential(owner, mutate)
-
-    def revoke_password(self, now: str, owner: str = "") -> GateCredential:
-        def mutate(current: GateCredential) -> GateCredential:
-            return GateCredential(
-                password_hash=None,
-                generation=current.generation + 1,
-                updated_at=now,
-                failure_count=0,
-                locked_until=None,
-                owner=current.owner,
-            )
-
-        return self._write_credential(owner, mutate)
-
-    def record_failure(
-        self, lock_for: Callable[[int], str | None], owner: str = ""
-    ) -> GateCredential:
-        def mutate(current: GateCredential) -> GateCredential:
-            count = current.failure_count + 1
-            return GateCredential(
-                password_hash=current.password_hash,
-                generation=current.generation,
-                updated_at=current.updated_at,
-                failure_count=count,
-                locked_until=lock_for(count),
-                owner=current.owner,
-            )
-
-        return self._write_credential(owner, mutate)
-
-    def clear_failures(self, owner: str = "") -> GateCredential:
-        def mutate(current: GateCredential) -> GateCredential:
-            return GateCredential(
-                password_hash=current.password_hash,
-                generation=current.generation,
-                updated_at=current.updated_at,
-                failure_count=0,
-                locked_until=None,
-                owner=current.owner,
-            )
-
-        return self._write_credential(owner, mutate)
 
     def add_temp_key(
         self,
