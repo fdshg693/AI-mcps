@@ -20,7 +20,10 @@ DB の仕組みで追従させる:
 
 ドメインごとのデータアクセスは ``repository`` パッケージ (``repository.memo`` /
 ``repository.user`` / ``repository.category``) が担う。このモジュールは接続
-ファクトリ・スキーマ初期化・トリガー定義・共通定数だけを持つ。
+ファクトリ・スキーマ定義・トリガー定義・シード・共通定数だけを持つ。
+
+このモジュールは ``memo.migrations`` を import しない (依存は ``migrations`` →
+``infra`` の一方向)。初期化の組み立て (``init_db``) は ``migrations.bootstrap`` にある。
 """
 
 import os
@@ -31,7 +34,7 @@ from pathlib import Path
 # infra/ へ移動して1階層深くなったぶん parent.parent で従来と同じ場所を指す。
 DB_PATH = Path(os.environ.get("MEMO_DB_PATH", str(Path(__file__).parent.parent / "memo.db")))
 
-#: ブートストラップ用の既定管理者ユーザー名。init_db() で必ずシードされ、
+#: ブートストラップ用の既定管理者ユーザー名。migrations.bootstrap.init_db() で必ずシードされ、
 #: ``is_admin=1`` が付与される。**管理者権限は名前ではなく ``users.is_admin``
 #: フラグで判定する** (この名前は「最初に作る管理者」の既定名にすぎず、
 #: ほかのユーザーも is_admin を立てれば管理者になれる)。
@@ -118,7 +121,7 @@ def _create_indexes(db: sqlite3.Connection) -> None:
 
     マイグレーション後に呼ぶ: 既存 (name ベース) DB では ``user_id`` 列が
     マイグレーション完了後に初めて生えるため、``_create_schema`` ではなく
-    ``init_db`` のマイグレーション後にここで作成する。新規 DB でも同様に作る。
+    ``migrations.bootstrap.init_db`` のマイグレーション後にここで作成する。新規 DB でも同様に作る。
     """
     db.execute("CREATE INDEX IF NOT EXISTS idx_memos_user_id ON memos(user_id)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_categories_user_id ON categories(user_id)")
@@ -177,29 +180,6 @@ def _seed(db: sqlite3.Connection) -> None:
         "INSERT OR IGNORE INTO categories (user_id, name) "
         "SELECT DISTINCT user_id, category FROM memos"
     )
-
-
-def init_db() -> None:
-    """スキーマ作成 + マイグレーション + シードを実行する。起動時に1回だけ呼ぶ (冪等)。
-
-    接続はオートコミット (``isolation_level = None``) にする。マイグレーション
-    (m001) がテーブル作り替えのため ``PRAGMA foreign_keys`` をトランザクション外で
-    切り替え、自前で ``BEGIN``/``COMMIT`` する必要があるため。
-    """
-    # 遅延 import で循環参照を避ける (migrations → infra.database を import する)。
-    from memo.migrations import run_migrations
-
-    db = sqlite3.connect(DB_PATH)
-    db.isolation_level = None  # オートコミット (マイグレーションの PRAGMA 切替に必要)
-    try:
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA foreign_keys=ON")
-        _create_schema(db)
-        run_migrations(db)
-        _create_indexes(db)
-        _seed(db)
-    finally:
-        db.close()
 
 
 def _connect_db() -> sqlite3.Connection:

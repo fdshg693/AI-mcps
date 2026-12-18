@@ -16,7 +16,7 @@ from fastmcp import Context
 from memo.repository.user import get_user_db
 from memo.service.category import list_categories
 from memo.server.mcp.admin_tools import ADMIN_TOOL_TAG, apply_session_visibility
-from memo.server.mcp.app import mcp
+from memo.server.mcp.instance import mcp
 from memo.server.mcp.auth import (
     http_client_id,
     set_stdio_user,

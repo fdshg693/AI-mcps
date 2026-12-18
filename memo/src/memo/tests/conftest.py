@@ -14,6 +14,7 @@ import pytest
 # ---------------------------------------------------------------------------
 import memo.infra.database as _db_mod
 import memo.server.mcp.auth as _auth_mod
+from memo.migrations.bootstrap import init_db
 
 _test_db_dir = tempfile.mkdtemp()
 _db_mod.DB_PATH = Path(_test_db_dir) / "test_memo.db"
@@ -21,7 +22,7 @@ _db_mod.DB_PATH = Path(_test_db_dir) / "test_memo.db"
 # ---------------------------------------------------------------------------
 # 2. 差し替えた DB パスでスキーマを作成
 # ---------------------------------------------------------------------------
-_db_mod.init_db()
+init_db()
 
 
 @pytest.fixture(autouse=True)

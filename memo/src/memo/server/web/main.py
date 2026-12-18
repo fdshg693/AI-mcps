@@ -9,7 +9,7 @@ import os
 
 import uvicorn
 
-from memo.infra.database import init_db
+from memo.migrations.bootstrap import init_db
 from memo.server.web.app import create_app
 
 logger = logging.getLogger(__name__)
