@@ -189,8 +189,11 @@ class TestTempKeysAndLock:
         highest = lock_deadline(LOCK_TIERS[-1][0] + 3, now)
         assert highest == now + LOCK_TIERS[-1][1]
 
-        set_password("pw", now, owner=ALICE)
-        set_password("pw", now, owner=BOB)
+        # The space is outside the urlsafe base64 alphabet, so the random salt and
+        # digest can never contain the password by chance.
+        password = "plain pw"
+        set_password(password, now, owner=ALICE)
+        set_password(password, now, owner=BOB)
         for _ in range(LOCK_TIERS[0][0]):
             record_password_failure(now, owner=ALICE)
         with _connect_db() as db:
@@ -201,8 +204,8 @@ class TestTempKeysAndLock:
             ).fetchone()
         assert row["failure_count"] == LOCK_TIERS[0][0]
         assert row["locked_until"] == format_ts(now + LOCK_TIERS[0][1])
-        assert row["password_hash"] != "pw"
-        assert "pw" not in (row["password_hash"] or "")
+        assert row["password_hash"] != password
+        assert password not in (row["password_hash"] or "")
         bob = get_repo().gate.get_credential(BOB)
         assert bob.failure_count == 0
         assert bob.locked_until is None
