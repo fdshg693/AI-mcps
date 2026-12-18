@@ -1,4 +1,4 @@
-export type ServiceLinkKey = "service_url" | "mcp_endpoint" | "admin_service_url" | "image_repo";
+type ServiceLinkKey = "service_url" | "mcp_endpoint" | "admin_service_url" | "image_repo";
 
 export type ServiceLink = {
   key: ServiceLinkKey;

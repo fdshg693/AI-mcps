@@ -45,12 +45,12 @@ function toRecord(item: z.infer<typeof vocabItemSchema>): VocabRecord {
 }
 
 /** 知っている列だけを残す。未知の status は `other`。形が違えば null。 */
-export function parseVocabRecord(body: unknown): VocabRecord | null {
+function parseVocabRecord(body: unknown): VocabRecord | null {
   const parsed = vocabItemSchema.safeParse(body);
   return parsed.success ? toRecord(parsed.data) : null;
 }
 
-export function parseVocabRecords(body: unknown): VocabRecord[] | null {
+function parseVocabRecords(body: unknown): VocabRecord[] | null {
   const parsed = z.array(vocabItemSchema).safeParse(body);
   return parsed.success ? parsed.data.map(toRecord) : null;
 }

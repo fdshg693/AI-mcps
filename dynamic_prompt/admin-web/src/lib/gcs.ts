@@ -15,7 +15,7 @@ function prefix(): string {
   return getEnv().PROMPTS_PREFIX.replace(/^\/+|\/+$/g, "");
 }
 
-export function objectPath(relativePath: string): string {
+function objectPath(relativePath: string): string {
   const root = prefix();
   return root ? `${root}/${relativePath}` : relativePath;
 }

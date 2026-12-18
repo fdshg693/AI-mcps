@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { encode } from "next-auth/jwt";
 
 /** IAP が付ける署名付きヘッダー。署名の無い `x-goog-authenticated-user-email` は読まない。 */
-export const IAP_ASSERTION_HEADER = "x-goog-iap-jwt-assertion";
+const IAP_ASSERTION_HEADER = "x-goog-iap-jwt-assertion";
 
 export const IAP_ISSUER = "https://cloud.google.com/iap";
 
