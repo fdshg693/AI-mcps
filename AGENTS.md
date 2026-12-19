@@ -5,6 +5,7 @@
 - `plans/` はアンブレラの `plans/` への Junction。作成・変更したプランはアンブレラに属する。dynamic_prompt の管理画面は `dynamic_prompt/admin-web/`。語彙とクイズ一覧は管理 API 経由で、管理画面は Firestore を開かない。
 - uv はアンブレラの workspace と `.venv` を使う。コマンドはアンブレラのルートで `uv run --package <name> ...`（`--project` は不要）。サブモジュール直下に `pyproject.toml` は置かない。
 - MCP サーバーを足したら、アンブレラの `pyproject.toml` の `[tool.uv.workspace] members` に `mcps/<name>` を足す（[TEMPLATES.md](TEMPLATES.md)）。
+- `.env` などのローカル設定を足したら、アンブレラの `registry/local-configs.yaml` と `registry/device-setup.yaml`（端末に必要な設定の一覧）にも書く。
 - `dynamic_prompt` の Docker / Cloud Build のビルドコンテキストはこのフォルダのルート。アップロード対象は `.dockerignore`・`.gcloudignore` で絞っている。
 
 ## 規約の入口
