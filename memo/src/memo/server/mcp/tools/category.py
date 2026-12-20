@@ -12,8 +12,8 @@
 
 import json
 
-from memo.server.mcp.app import mcp
 from memo.server.mcp.authz import resolve_caller
+from memo.server.mcp.instance import mcp
 from memo.service.category import (
     CategoryAlreadyExists,
     CategoryNameRequired,

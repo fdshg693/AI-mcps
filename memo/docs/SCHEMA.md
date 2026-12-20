@@ -2,7 +2,7 @@
 
 ## Database
 
-SQLite with WAL journaling (`memo.db`). `init_db()` creates the schema and runs migrations at server startup (idempotent). Each tool call returns a fresh connection for thread safety (`_connect_db`, `row_factory = sqlite3.Row`). `DB_PATH` defaults to `parent.parent / "memo.db"` (= `src/memo/memo.db`), overridable via `MEMO_DB_PATH`.
+SQLite with WAL journaling (`memo.db`). `init_db()` (`migrations/bootstrap.py`) creates the schema and runs migrations at server startup (idempotent). Each tool call returns a fresh connection for thread safety (`_connect_db`, `row_factory = sqlite3.Row`). `DB_PATH` defaults to `parent.parent / "memo.db"` (= `src/memo/memo.db`), overridable via `MEMO_DB_PATH`.
 
 **Identity model.** `users.id` (INTEGER PK) is the **immutable identifier**; `users.name` is a unique but mutable login handle. Memos and categories reference the owner by `user_id` (→ `users(id)`), **not** by name — so a future user rename never has to touch memo/category rows (they are tied to the id). Admin status is the independent `users.is_admin` flag (0/1), **decided by the flag, not by the name** (`ADMIN_USER = "admin"` is only the default seeded admin's name).
 

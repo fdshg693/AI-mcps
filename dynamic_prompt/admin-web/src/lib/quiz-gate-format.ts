@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 管理画面に出してよい、所有者 1 人分の資格情報。ハッシュと平文は持たない。 */
-export const GATE_STATES = ["unset", "active", "revoked"] as const;
+const GATE_STATES = ["unset", "active", "revoked"] as const;
 
 export type GateState = (typeof GATE_STATES)[number];
 
@@ -14,7 +14,7 @@ export type GateStatus = {
   locked_until: string | null;
 };
 
-export type QuizKeyView = {
+type QuizKeyView = {
   expiresAt: string | null;
   revoked: boolean;
 };
@@ -144,7 +144,7 @@ export function parseGateStatuses(body: unknown): GateStatus[] | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function unsetGateStatus(owner: string): GateStatus {
+function unsetGateStatus(owner: string): GateStatus {
   return { owner, state: "unset", generation: 0, updated_at: null, failure_count: 0, locked_until: null };
 }
 

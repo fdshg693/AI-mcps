@@ -68,7 +68,7 @@ class TestInitDb:
                     "INSERT INTO unknown_words (lang, word, status) VALUES ('en', 'dup', 'unlearned')"
                 )
                 db.commit()
-                assert False, "Should have raised IntegrityError"
+                raise AssertionError("Should have raised IntegrityError")
             except sqlite3.IntegrityError:
                 pass
 

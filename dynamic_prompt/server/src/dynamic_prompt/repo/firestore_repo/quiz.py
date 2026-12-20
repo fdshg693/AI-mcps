@@ -122,7 +122,7 @@ class FirestoreQuizRepo:
         has_free = False
         details = []
         batch = self._client.batch()
-        for snap, user_ans in zip(question_snaps, answers):
+        for snap, user_ans in zip(question_snaps, answers, strict=False):
             q = snap.to_dict()
             if q.get("question_type") == "free":
                 has_free = True

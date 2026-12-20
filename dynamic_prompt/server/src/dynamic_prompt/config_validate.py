@@ -127,10 +127,11 @@ def _error_paths(errors: list[str]) -> set[str]:
 
 
 def _validate_files(files: dict[str, str], *, listed: bool, ignore_missing: set[str]) -> list[str]:
-    errors: list[str] = []
-    for name in ROOT_FILES:
-        if name not in files and name not in ignore_missing:
-            errors.append(f"{name}: ファイルがありません")
+    errors: list[str] = [
+        f"{name}: ファイルがありません"
+        for name in ROOT_FILES
+        if name not in files and name not in ignore_missing
+    ]
     if (
         listed
         and "languages/_default.yaml" not in files
@@ -186,11 +187,8 @@ def _key_errors(
     required: frozenset[str],
     unknown_label: str,
 ) -> list[str]:
-    errors: list[str] = []
-    for key in sorted(required - set(data)):
-        errors.append(f"{path}: {key} がありません")
-    for key in sorted(set(data) - known):
-        errors.append(f"{path}: {key} は{unknown_label}")
+    errors: list[str] = [f"{path}: {key} がありません" for key in sorted(required - set(data))]
+    errors.extend(f"{path}: {key} は{unknown_label}" for key in sorted(set(data) - known))
     return errors
 
 
@@ -335,13 +333,15 @@ def _validate_instruction_variables(instructions: dict) -> list[str]:
             if group == "user_config":
                 declared_user = names
                 unknown = sorted(names - _USER_CONFIG_VARS)
-                for var in unknown:
-                    errors.append(f"{where} の variables.user_config の {var} は存在しません")
+                errors.extend(
+                    f"{where} の variables.user_config の {var} は存在しません" for var in unknown
+                )
             else:
                 declared_language = names
                 unknown = sorted(names - _LANGUAGE_VARS)
-                for var in unknown:
-                    errors.append(f"{where} の variables.language の {var} は存在しません")
+                errors.extend(
+                    f"{where} の variables.language の {var} は存在しません" for var in unknown
+                )
         used, template_error = _template_names(template)
         if template_error:
             errors.append(f"{where} のテンプレートは{template_error}")
@@ -349,10 +349,14 @@ def _validate_instruction_variables(instructions: dict) -> list[str]:
         if not declared_ok:
             continue
         declared = declared_user | declared_language
-        for var in sorted(used - declared):
-            errors.append(f"{where} のテンプレートが使っている {var} は variables にありません")
-        for var in sorted(declared - used):
-            errors.append(f"{where} の variables にある {var} はテンプレートで使っていません")
+        errors.extend(
+            f"{where} のテンプレートが使っている {var} は variables にありません"
+            for var in sorted(used - declared)
+        )
+        errors.extend(
+            f"{where} の variables にある {var} はテンプレートで使っていません"
+            for var in sorted(declared - used)
+        )
     return errors
 
 

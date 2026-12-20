@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import memo.infra.database as database
+from memo.migrations.bootstrap import init_db
 from memo.migrations.runner import _get_current_version
 
 
@@ -34,7 +35,7 @@ def main(argv: list[str] | None = None) -> None:
         database.DB_PATH = Path(argv[0])
 
     before = _version_of(database.DB_PATH)
-    database.init_db()
+    init_db()
     after = _version_of(database.DB_PATH)
 
     print(f"DB: {database.DB_PATH}")

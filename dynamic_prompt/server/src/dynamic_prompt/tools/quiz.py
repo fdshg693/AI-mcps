@@ -261,12 +261,12 @@ def get_unscored_quizzes(limit: int = 5) -> str:
     lines = []
     for s in sessions:
         lines.append(f"## Session {s['session_id']}: {s['title']} (submitted: {s['submitted_at']})")
-        for q in s["questions"]:
-            lines.append(
-                f"  - Q{q['question_index'] + 1}: {q['question_text']}\n"
-                f"    Expected: {q['model_answer']}\n"
-                f"    User answered: {q['user_answer_text']}"
-            )
+        lines.extend(
+            f"  - Q{q['question_index'] + 1}: {q['question_text']}\n"
+            f"    Expected: {q['model_answer']}\n"
+            f"    User answered: {q['user_answer_text']}"
+            for q in s["questions"]
+        )
         lines.append("")
     return "\n".join(lines)
 

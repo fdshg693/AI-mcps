@@ -169,10 +169,6 @@ class ConfigStore:
     def ttl_seconds(self) -> float:
         return self._ttl
 
-    @property
-    def last_loaded_at(self) -> float:
-        return self._last_loaded
-
     # --- accessors (TTL チェック付き) -----------------------------------
 
     @property

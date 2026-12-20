@@ -134,7 +134,7 @@ def test_fresh_session_hides_admin_tools():
         names = asyncio.run(_list_tool_names())
     finally:
         set_stdio_user(None)
-    assert NON_ADMIN_TOOLS <= names
+    assert names >= NON_ADMIN_TOOLS
     assert not (ADMIN_TOOLS & names)
 
 
@@ -145,7 +145,7 @@ def test_switch_to_admin_enables_admin_tools():
         names = asyncio.run(_switch_then_list(ADMIN_USER))
     finally:
         set_stdio_user(None)
-    assert EXPECTED_TOOLS <= names
+    assert names >= EXPECTED_TOOLS
 
 
 def test_flag_admin_with_other_name_enables_admin_tools():
@@ -157,7 +157,7 @@ def test_flag_admin_with_other_name_enables_admin_tools():
         names = asyncio.run(_switch_then_list("root"))
     finally:
         set_stdio_user(None)
-    assert EXPECTED_TOOLS <= names
+    assert names >= EXPECTED_TOOLS
 
 
 def test_switch_away_from_admin_hides_admin_tools():
@@ -168,7 +168,7 @@ def test_switch_away_from_admin_hides_admin_tools():
         names = asyncio.run(_switch_then_list("alice"))
     finally:
         set_stdio_user(None)
-    assert NON_ADMIN_TOOLS <= names
+    assert names >= NON_ADMIN_TOOLS
     assert not (ADMIN_TOOLS & names)
 
 
@@ -180,7 +180,7 @@ def test_admin_tools_stay_hidden_when_auto_enable_disabled(monkeypatch):
         names = asyncio.run(_switch_then_list(ADMIN_USER))
     finally:
         set_stdio_user(None)
-    assert NON_ADMIN_TOOLS <= names
+    assert names >= NON_ADMIN_TOOLS
     assert not (ADMIN_TOOLS & names)
 
 

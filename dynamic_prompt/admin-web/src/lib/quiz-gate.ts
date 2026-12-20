@@ -17,7 +17,7 @@ const ADMIN_PATH = {
 
 export type QuizGateAction = keyof typeof ADMIN_PATH;
 
-export type ProxyEnv = {
+type ProxyEnv = {
   MCP_SERVICE_URL: string;
   MCP_ADMIN_TOKEN: string;
 };

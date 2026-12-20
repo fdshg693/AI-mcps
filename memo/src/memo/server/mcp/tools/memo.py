@@ -9,8 +9,8 @@
 import json
 
 from memo.infra.embedding import EmbeddingError
-from memo.server.mcp.app import mcp
 from memo.server.mcp.authz import resolve_caller
+from memo.server.mcp.instance import mcp
 from memo.service.memo import (
     TitleRequired,
     UnknownCategory,

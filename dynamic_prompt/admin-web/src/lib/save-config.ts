@@ -2,9 +2,9 @@ import { ConfigPathError, ROOT_CONFIGS, resolveConfigPath } from "./config-path"
 
 const UNDELETABLE = new Set<string>([...ROOT_CONFIGS, "languages/_default.yaml"]);
 
-export type ValidateRequest = { path: string; content: string } | { path: string; delete: true };
+type ValidateRequest = { path: string; content: string } | { path: string; delete: true };
 
-export type ValidateResult = { ok: true } | { ok: false; status: 400 | 502; errors: string[] };
+type ValidateResult = { ok: true } | { ok: false; status: 400 | 502; errors: string[] };
 
 export type SaveDeps = {
   write: (relativePath: string, text: string) => Promise<void>;
