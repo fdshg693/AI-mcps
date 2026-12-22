@@ -16,8 +16,6 @@ set: [errexit, pipefail]
 
 vars:
   REGION: asia-northeast1
-  # 管理 Web のイメージのタグ。MCP のタグは cloud:mcp:build がビルドごとに作る
-  ADMIN_IMAGE_TAG: latest
   CONTAINER: dp-test
   # Docker / Cloud Build のコンテキストは mcps サブモジュールのルート（アンブレラのルートではない）
   REPO_ROOT:
@@ -67,7 +65,7 @@ includes:
       PROJECT_ID: "{{.PROJECT_ID}}"
       REPO_ROOT: "{{.REPO_ROOT}}"
       MCP_IMAGE_REPO: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/server"
-      ADMIN_IMAGE: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/admin:{{.ADMIN_IMAGE_TAG}}"
+      ADMIN_IMAGE_REPO: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/admin"
 
 tasks:
   default:

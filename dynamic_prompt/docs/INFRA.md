@@ -104,7 +104,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 4. Write `infra/terraform/terraform.tfvars` (from `terraform.tfvars.example`), then `task cloud:terraform:init`. Put at least one learner in `allowed_emails` and the administrator in `admin_email` (see [Learners and the administrator](#learners-and-the-administrator)).
 5. Create the APIs and the registry first, because `cloud:mcp:build` pushes into a repo Terraform creates:
    `terraform -chdir=infra/terraform apply -target=google_project_service.apis -target=google_artifact_registry_repository.repo`
-6. `task cloud:mcp:build`. Right after project creation it may fail with `PERMISSION_DENIED ... serviceusage.services.use` even for the owner — IAM propagation; retry after a minute.
+6. `task cloud:mcp:build` and `task cloud:admin:build`; step 8 deploys both images. Right after project creation it may fail with `PERMISSION_DENIED ... serviceusage.services.use` even for the owner — IAM propagation; retry after a minute.
 7. Create the bucket and upload the prompts **before** Cloud Run starts — the server reads `prompts/user_config.yaml` from GCS at startup and exits(1) if it is missing:
    `terraform -chdir=infra/terraform apply -target=google_storage_bucket.data` → `task cloud:prompts:upload`
 8. `task cloud:terraform:apply`, then `task cloud:mcp:health` / `task cloud:mcp:info`. This apply also creates the Firestore database, the runtime service account, and the admin-token env. It also turns on IAP for the admin web; until the custom OAuth client is attached once ([IAP for the admin web](#iap-for-the-admin-web)), a personal Gmail administrator cannot get through it. The service starts with `DATA_BACKEND=firestore` and no `DB_PATH`, so a new project reads an empty Firestore until data is written or migrated. Generate `mcp_admin_token` before the first plan (`openssl rand -hex 32`); the variable has no default.
@@ -128,9 +128,18 @@ The MCP image holds the same dependency versions as the umbrella `uv.lock`.
 
 `/health` also succeeds on the old revision, so check the switch itself: `task cloud:mcp:info` must show the new tag as `IMAGE`, `READY` as `True`, and a new `REVISION`. To go back, put the previous tag in `mcp_image.auto.tfvars` and apply.
 
+`cloud:admin:build` does the same for the admin web: it writes the whole image path with a new tag to `infra/terraform/admin_image.auto.tfvars`, which overrides `admin_image` in `terraform.tfvars`. `cloud:admin:check` also succeeds on the old revision. To check the switch, the output of this command must show the new tag and a new revision:
+
+```bash
+gcloud run services describe dynamic-prompt-admin --project=<PROJECT_ID> --region=asia-northeast1 \
+  --format="value(spec.template.spec.containers[0].image, status.latestReadyRevisionName)"
+```
+
+To go back, put the previous tag in `admin_image.auto.tfvars` and apply. If you delete the file, the next apply uses the value in `terraform.tfvars`.
+
 ## Admin web
 
-Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/admin:latest` (`task cloud:admin:build`). The container listens on 8080. Build-time env in the Dockerfile is a dummy set so `next build` can load `src/auth.ts`. Runtime values come only from Cloud Run. Do not set `FIRESTORE_EMULATOR_HOST` in production.
+Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/admin:<tag>` (`task cloud:admin:build`; [Image versions](#image-versions)). The container listens on 8080. Build-time env in the Dockerfile is a dummy set so `next build` can load `src/auth.ts`. Runtime values come only from Cloud Run. Do not set `FIRESTORE_EMULATOR_HOST` in production.
 
 `task cloud:admin:build` reads `service_url`, `mcp_endpoint`, `admin_service_url`, and `image_repo` from the local Terraform state and passes them as image build args. The dashboard shows those four values. They are empty until the state has outputs, and they stay at the values from the last admin image build. Rebuild after a URL change. Secrets stay in Cloud Run env, not in the image.
 
