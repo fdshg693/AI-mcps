@@ -479,42 +479,34 @@ class TestGatedHttp:
     def test_stdio_url_has_no_key_and_the_page_opens(self, monkeypatch: pytest.MonkeyPatch):
         from starlette.testclient import TestClient
 
-        from dynamic_prompt.models import Language
         from dynamic_prompt.quiz_server import _app
-        from dynamic_prompt.session import session
 
         monkeypatch.delenv("TRANSPORT", raising=False)
         monkeypatch.setenv("DATA_BACKEND", "sqlite")
-        previous = session._outside_lang
-        session.lang = Language(code="en", label="English")
-        try:
-            from dynamic_prompt.tools import quiz
+        from dynamic_prompt.tools import quiz
 
-            pushed: list[dict] = []
-            monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
-            set_password("open-sesame")
-            text = quiz.send_quiz(
-                "Stdio",
-                '[{"question": "Q", "choices": ["A", "B"], "correct_index": 0}]',
-            )
-            url = next(line for line in text.splitlines() if line.startswith("URL: "))
-            assert "?k=" not in url
-            assert "open-sesame" not in text
-            assert "password" not in text.lower()
-            assert len(pushed) == 1
-            slug = url.rsplit("/", 1)[-1]
-            client = TestClient(_app)
-            assert client.get("/").status_code == 200
-            assert 'data-gate="open"' in client.get(f"/q/{slug}").text
-            assert client.get(f"/api/quizzes/{slug}").status_code == 200
-            assert client.get("/api/pending").json()["slug"] == slug
-            saved = client.post(
-                "/api/save_words", json={"lang": "en", "words": "plum", "context": ""}
-            )
-            assert saved.status_code == 200
-            assert {row["owner"] for row in get_repo().vocab.list_for_admin()} == {""}
-        finally:
-            session._outside_lang = previous
+        pushed: list[dict] = []
+        monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
+        set_password("open-sesame")
+        text = quiz.send_quiz(
+            "en",
+            "Stdio",
+            '[{"question": "Q", "choices": ["A", "B"], "correct_index": 0}]',
+        )
+        url = next(line for line in text.splitlines() if line.startswith("URL: "))
+        assert "?k=" not in url
+        assert "open-sesame" not in text
+        assert "password" not in text.lower()
+        assert len(pushed) == 1
+        slug = url.rsplit("/", 1)[-1]
+        client = TestClient(_app)
+        assert client.get("/").status_code == 200
+        assert 'data-gate="open"' in client.get(f"/q/{slug}").text
+        assert client.get(f"/api/quizzes/{slug}").status_code == 200
+        assert client.get("/api/pending").json()["slug"] == slug
+        saved = client.post("/api/save_words", json={"lang": "en", "words": "plum", "context": ""})
+        assert saved.status_code == 200
+        assert {row["owner"] for row in get_repo().vocab.list_for_admin()} == {""}
 
     def test_https_cookie_is_secure(self, monkeypatch: pytest.MonkeyPatch):
         from starlette.testclient import TestClient
@@ -561,12 +553,8 @@ class TestQuizTools:
 
     @pytest.fixture
     def as_caller(self, monkeypatch: pytest.MonkeyPatch):
-        from dynamic_prompt.models import Language
-        from dynamic_prompt.session import session
         from dynamic_prompt.tools import quiz
 
-        previous = session._outside_lang
-        session.lang = Language(code="en", label="English")
         pushed: list[dict] = []
         monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
 
@@ -574,8 +562,7 @@ class TestQuizTools:
             monkeypatch.setattr(quiz, "caller_email", lambda: email)
             return pushed
 
-        yield use
-        session._outside_lang = previous
+        return use
 
     def test_reissue_adds_a_key_without_copying_questions(
         self, monkeypatch: pytest.MonkeyPatch, as_caller
@@ -586,6 +573,7 @@ class TestQuizTools:
         pushed = as_caller(ALICE)
         set_password("open-sesame", owner=ALICE)
         text = quiz.send_quiz(
+            "en",
             "Once",
             '[{"question": "Q1", "choices": ["A", "B"], "correct_index": 0}]',
         )
@@ -615,6 +603,7 @@ class TestQuizTools:
         set_password("alice-password", owner=ALICE)
         pushed = as_caller(BOB)
         text = quiz.send_quiz(
+            "en",
             "Bob",
             '[{"question": "Q1", "choices": ["A", "B"], "correct_index": 0}]',
         )

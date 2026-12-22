@@ -1,7 +1,6 @@
-"""呼び出し元のメールで、語彙・クイズ・話題が分かれること。学習言語は接続ごと。
+"""呼び出し元のメールで、語彙・クイズ・話題が分かれること。学習言語は引数で渡す。
 
 メールは ``dynamic_prompt.session.get_access_token`` を差し替えて与える。
-ツール関数を直接呼ぶときの学習言語は ``session._outside_lang``。
 """
 
 import asyncio
@@ -14,9 +13,8 @@ from fastmcp.server.auth.providers.google import GoogleTokenVerifier
 
 import dynamic_prompt.session as session_mod
 from dynamic_prompt.main import EmailAllowlistGoogleTokenVerifier, mcp, parse_allowed_emails
-from dynamic_prompt.models import Language
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.session import caller_email, session
+from dynamic_prompt.session import caller_email
 from dynamic_prompt.tools import instruction, quiz, topic, vocab
 
 ALICE = "alice@example.com"
@@ -41,13 +39,9 @@ def as_caller(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def english(monkeypatch: pytest.MonkeyPatch):
-    previous = session._outside_lang
-    session.lang = Language(code="en", label="English")
+def no_push(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
     monkeypatch.delenv("TRANSPORT", raising=False)
-    yield
-    session._outside_lang = previous
 
 
 def _mc_quiz() -> str:
@@ -76,39 +70,39 @@ class TestCallerEmail:
 class TestVocabByOwner:
     def test_two_emails_do_not_see_each_other(self, as_caller):
         as_caller(ALICE)
-        vocab.save_words("apple")
+        vocab.save_words("en", "apple")
         as_caller(BOB)
-        assert vocab.get_words() == "No words available for review."
-        vocab.save_words("banana")
-        assert "banana" in vocab.get_words()
-        assert "apple" not in vocab.get_words()
+        assert vocab.get_words("en") == "No words available for review."
+        vocab.save_words("en", "banana")
+        assert "banana" in vocab.get_words("en")
+        assert "apple" not in vocab.get_words("en")
         as_caller(ALICE)
-        words = vocab.get_words()
+        words = vocab.get_words("en")
         assert "apple" in words
         assert "banana" not in words
 
     def test_same_word_is_kept_per_owner(self, as_caller):
         as_caller(ALICE)
-        vocab.save_words("apple", context="alice ctx")
+        vocab.save_words("en", "apple", context="alice ctx")
         as_caller(BOB)
-        vocab.save_words("apple", context="bob ctx")
+        vocab.save_words("en", "apple", context="bob ctx")
         owners = {(r["owner"], r["context"]) for r in get_repo().vocab.list_for_admin()}
         assert owners == {(ALICE, "alice ctx"), (BOB, "bob ctx")}
 
     def test_answers_only_touch_own_rows(self, as_caller):
         as_caller(ALICE)
-        vocab.save_words("apple")
+        vocab.save_words("en", "apple")
         as_caller(BOB)
-        vocab.answer_words(incorrect="apple")
+        vocab.answer_words("en", incorrect="apple")
         rows = get_repo().vocab.list_for_admin()
         assert [(r["owner"], r["status"]) for r in rows] == [(ALICE, "unlearned")]
 
     def test_no_email_writes_empty_owner_and_ignores_email_rows(self, as_caller):
         as_caller(ALICE)
-        vocab.save_words("apple")
+        vocab.save_words("en", "apple")
         as_caller(None)
-        assert vocab.get_words() == "No words available for review."
-        vocab.save_words("cherry")
+        assert vocab.get_words("en") == "No words available for review."
+        vocab.save_words("en", "cherry")
         owners = {r["word"]: r["owner"] for r in get_repo().vocab.list_for_admin()}
         assert owners == {"apple": ALICE, "cherry": ""}
 
@@ -116,18 +110,18 @@ class TestVocabByOwner:
 class TestTopicByOwner:
     def test_two_emails_do_not_see_each_other(self, as_caller):
         as_caller(ALICE)
-        topic.save_story_topic("picnic")
+        topic.save_story_topic("en", "picnic")
         as_caller(BOB)
-        assert topic.get_past_topics().startswith("No past topics")
+        assert topic.get_past_topics("en").startswith("No past topics")
         as_caller(ALICE)
-        assert "picnic" in topic.get_past_topics()
+        assert "picnic" in topic.get_past_topics("en")
 
 
 class TestQuizByOwner:
     def test_other_owner_cannot_reissue_or_score(self, as_caller):
         as_caller(ALICE)
         sid = _session_id(
-            quiz.send_free_quiz("Free", json.dumps([{"question": "Q", "model_answer": "A"}]))
+            quiz.send_free_quiz("en", "Free", json.dumps([{"question": "Q", "model_answer": "A"}]))
         )
         as_caller(BOB)
         assert quiz.reissue_quiz_link(sid) == f"No quiz session {sid}."
@@ -138,18 +132,18 @@ class TestQuizByOwner:
 
     def test_results_are_per_owner(self, as_caller):
         as_caller(ALICE)
-        sid = _session_id(quiz.send_quiz("Mine", _mc_quiz()))
+        sid = _session_id(quiz.send_quiz("en", "Mine", _mc_quiz()))
         get_repo().quiz.submit_answers(sid, [0], owner=ALICE)
         as_caller(BOB)
-        assert quiz.get_quiz_results() == "No completed quizzes found."
+        assert quiz.get_quiz_results("en") == "No completed quizzes found."
         as_caller(ALICE)
-        assert "Mine" in quiz.get_quiz_results()
+        assert "Mine" in quiz.get_quiz_results("en")
 
     def test_session_owner_is_caller(self, as_caller):
         as_caller(ALICE)
-        quiz.send_quiz("Mine", _mc_quiz())
+        quiz.send_quiz("en", "Mine", _mc_quiz())
         as_caller(None)
-        quiz.send_quiz("Local", _mc_quiz())
+        quiz.send_quiz("en", "Local", _mc_quiz())
         owners = {s["title"]: s["owner"] for s in get_repo().quiz.list_session_summaries()}
         assert owners == {"Mine": ALICE, "Local": ""}
 
@@ -186,30 +180,41 @@ class TestReloadConfig:
         assert fake_reload == ["reload"]
 
 
-class TestLanguagePerConnection:
-    def test_two_clients_keep_their_own_language(self):
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+class TestLanguagePerCall:
+    """言語は呼び出しごとに渡す。古いプロトコル（legacy）と既定（auto）の両方で通す。"""
+
+    def test_calls_on_one_connection_do_not_mix(self, as_caller, mode):
         async def _run():
-            async with Client(mcp) as a, Client(mcp) as b:
-                await a.call_tool("determine_language", {"language": "en"})
-                await b.call_tool("determine_language", {"language": "fr"})
-                ra = await a.call_tool("get_instruction", {"name": "general"})
-                rb = await b.call_tool("get_instruction", {"name": "general"})
-                return ra.content[0].text, rb.content[0].text
+            async with Client(mcp, mode=mode) as c:
+                await c.call_tool("save_words", {"language": "en", "words": "apple"})
+                await c.call_tool("save_words", {"language": "French", "words": "pomme"})
+                out = []
+                for language in ("English", "fr"):
+                    guide = await c.call_tool(
+                        "get_instruction", {"name": "general", "language": language}
+                    )
+                    words = await c.call_tool("get_words", {"language": language})
+                    out.append((guide.content[0].text, words.content[0].text))
+                return out
 
-        text_a, text_b = asyncio.run(_run())
-        assert "learn English" in text_a and "learn French" not in text_a
-        assert "learn French" in text_b and "learn English" not in text_b
+        (guide_en, words_en), (guide_fr, words_fr) = asyncio.run(_run())
+        assert "learn English" in guide_en and "learn French" in guide_fr
+        assert "apple" in words_en and "pomme" not in words_en
+        assert "pomme" in words_fr and "apple" not in words_fr
 
-    def test_new_client_has_no_language(self):
+    def test_determine_language_returns_the_code_and_keeps_nothing(self, mode):
         async def _run():
-            async with Client(mcp) as a:
-                await a.call_tool("determine_language", {"language": "en"})
-            async with Client(mcp) as b:
-                return await b.call_tool("get_words", {}, raise_on_error=False)
+            async with Client(mcp, mode=mode) as c:
+                chosen = await c.call_tool("determine_language", {"language": "French"})
+                words = await c.call_tool("get_words", {}, raise_on_error=False)
+                guide = await c.call_tool("get_instruction", {"name": "general"})
+                return chosen, words, guide
 
-        result = asyncio.run(_run())
-        assert result.is_error
-        assert "not determined yet" in result.content[0].text
+        chosen, words, guide = asyncio.run(_run())
+        assert 'language="fr"' in chosen.content[0].text
+        assert words.is_error
+        assert "requires a language" in guide.content[0].text
 
 
 class TestAllowlistVerifier:

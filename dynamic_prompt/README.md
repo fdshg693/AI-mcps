@@ -8,7 +8,7 @@ AI に外国語学習を伴走させるための MCP サーバー。AI 単体で
 - **ブラウザクイズ UI 同梱**: MCP サーバーと同じプロセスで Web サーバー (Starlette + SSE) を立ち上げ、AI が出題したクイズをローカルブラウザにリアルタイムプッシュする。選択式と自由回答の両方に対応 (自由回答は AI が後から採点)。
 - **YAML 駆動の指示テンプレート**: 言語ごとの教え方・ユーザーの母語・レベルなどを YAML で宣言的に書き、`get_instruction` ツールから AI に渡す。言語追加はファイル 1 枚追加するだけ。
 - **stdio / HTTP 両対応**: ローカル (Claude Desktop など stdio) と Cloud Run (HTTP + OAuth) のどちらでも動く。
-- **クラウドは複数の学習者で使える**: Cloud Run の HTTP では、Google ログインのメールごとに語彙・クイズ・話題が分かれ、学習言語は接続ごとに持つ。プロンプト YAML は全員で共有する。手元の stdio は一人用のまま。
+- **クラウドは複数の学習者で使える**: Cloud Run の HTTP では、Google ログインのメールごとに語彙・クイズ・話題が分かれ、学習言語はツールの引数で渡す。プロンプト YAML は全員で共有する。手元の stdio は一人用のまま。
 
 ## 大まかな流れ
 
@@ -105,7 +105,7 @@ curl -X POST https://<SERVICE_URL>/register \
 ### 複数の学習者
 
 - `/mcp` に入れるのは `ALLOWED_EMAILS` のメールだけ。OAuth 有効時に空なら誰も入れない。同意画面のテストユーザーでは絞らない。本番の増減は `terraform.tfvars` の `allowed_emails` を編集して apply する（[docs/INFRA.md](docs/INFRA.md#learners-and-the-administrator)。Console で環境変数だけ直すと次の apply で戻る）。
-- ツールはログインしたメールの語彙・クイズ・話題だけを読み書きする。学習言語（`determine_language`）は接続ごと。プロンプト YAML と `vocab_get_limit` などの設定は全員で共有する。
+- ツールはログインしたメールの語彙・クイズ・話題だけを読み書きする。学習言語はサーバーに保存せず、`determine_language` が返すコードをツールの `language` 引数で渡す。プロンプト YAML と `vocab_get_limit` などの設定は全員で共有する。
 - `reload_config` は `ADMIN_EMAIL` の人だけが成功する。他の学習者が呼んでも、断りの文が返るだけで設定は読み直さない。
 - クラウドのクイズは、クイズの所有者ごとのパスワードと一時キーで開く。クイズページへの Google ログインは無い。パスワードの無い学習者のクイズは開かない。パスワードは管理者が管理画面で学習者ごとに設定する。
 - 管理画面（`admin-web/`）は管理者 1 人だけが IAP 越しに入り、全学習者の全件を見る。学習者は入らない。

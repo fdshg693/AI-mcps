@@ -9,4 +9,4 @@
 
 `push_quiz` と `get_active_port` は `quiz_server` から取る。送信 URL の一時キーと push は、呼び出し元（所有者）のゲートで決まる。ゲート中の所有者にだけ一時キーが付き、`open`（stdio など）のときだけ push する。
 
-学習言語は `session.lang`（接続ごと）。repo へ渡す `owner` は `session.caller_email()`（メールが無ければ空）。セッション ID を取るツールは、所有者が違えば「No quiz session」を返す。`reload_config` はメールがある呼び出しでは `ADMIN_EMAIL` と一致したときだけ実行し、ツール一覧からは消さない。
+学習言語は `language` 引数で受け、`resolve_language()` で決める。接続や `Context.set_state` には持たせない（プロトコル 2026-07-28 では次の呼び出しで消える）。repo へ渡す `owner` は `session.caller_email()`（メールが無ければ空）。セッション ID を取るツールは、所有者が違えば「No quiz session」を返す。`reload_config` はメールがある呼び出しでは `ADMIN_EMAIL` と一致したときだけ実行し、ツール一覧からは消さない。

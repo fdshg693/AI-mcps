@@ -5,12 +5,13 @@ import os
 import random
 
 from dynamic_prompt.config import config_store
+from dynamic_prompt.language import resolve_language
 from dynamic_prompt.mcp import mcp
 from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.base import new_quiz_slug
-from dynamic_prompt.session import caller_email, session
+from dynamic_prompt.session import caller_email
 
 
 def _shuffle_choices(questions: list[dict]) -> list[dict]:
@@ -93,13 +94,13 @@ def _publish_quiz(lang: str, title: str, items: list[dict]) -> tuple[int, str, s
 
 
 @mcp.tool
-def send_quiz(title: str, questions: str) -> str:
+def send_quiz(language: str, title: str, questions: str) -> str:
     """
     Send a multiple-choice quiz to the web UI for the user to answer.
-    Requires determine_language to be called first.
     After calling this tool, tell the user to open the quiz URL in their browser.
     Choice order is automatically randomized by this tool — always set correct_index to 0 (put the correct answer first).
 
+    language  : The code returned by determine_language (e.g. "fr").
     title     : Quiz title (e.g. "Vocabulary Quiz - French").
     questions : JSON array of question objects. Each object must have:
                 - "question": the question text
@@ -109,7 +110,7 @@ def send_quiz(title: str, questions: str) -> str:
                            "choices": ["Apple", "Orange", "Banana", "Grape"],
                            "correct_index": 0}]
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     items = _parse_question_items(questions)
     if isinstance(items, str):
         return items
@@ -133,16 +134,16 @@ def send_quiz(title: str, questions: str) -> str:
 
 
 @mcp.tool
-def get_quiz_results(limit: int = 5) -> str:
+def get_quiz_results(language: str, limit: int = 5) -> str:
     """
     Retrieve recent quiz results from the database.
-    Requires determine_language to be called first.
     Returns quiz scores and per-question details for the most recent completed quizzes.
     Includes both multiple-choice and free-answer quizzes.
 
+    language : The code returned by determine_language (e.g. "fr").
     limit : Maximum number of quiz sessions to return (default 5).
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     results = get_repo().quiz.get_recent_results(lang, limit, owner=caller_email())
 
     if not results:
@@ -181,13 +182,13 @@ def get_quiz_results(limit: int = 5) -> str:
 
 
 @mcp.tool
-def send_free_quiz(title: str, questions: str) -> str:
+def send_free_quiz(language: str, title: str, questions: str) -> str:
     """
     Send a free-answer quiz to the web UI for the user to answer in writing.
-    Requires determine_language to be called first.
     Free-answer quizzes are NOT scored immediately — the user's text answers are saved,
     and you must call get_unscored_quizzes + score_free_answers later to grade them.
 
+    language  : The code returned by determine_language (e.g. "fr").
     title     : Quiz title (e.g. "Free Answer Quiz - French").
     questions : JSON array of question objects. Each object must have:
                 - "question": the question text
@@ -195,7 +196,7 @@ def send_free_quiz(title: str, questions: str) -> str:
                 Example: [{{"question": "Translate 'I love reading' into French.",
                            "model_answer": "J'aime lire"}}]
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     items = _parse_question_items(questions)
     if isinstance(items, str):
         return items
@@ -244,15 +245,15 @@ def reissue_quiz_link(session_id: int) -> str:
 
 
 @mcp.tool
-def get_unscored_quizzes(limit: int = 5) -> str:
+def get_unscored_quizzes(language: str, limit: int = 5) -> str:
     """
     Retrieve free-answer quizzes that the user has submitted but have not been scored yet.
-    Requires determine_language to be called first.
     Use this to find quizzes that need your grading, then call score_free_answers to record scores.
 
+    language : The code returned by determine_language (e.g. "fr").
     limit : Maximum number of sessions to return (default 5).
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     sessions = get_repo().quiz.get_unscored(lang, limit, owner=caller_email())
 
     if not sessions:
@@ -276,7 +277,6 @@ def score_free_answers(session_id: int, scores: str) -> str:
     """
     Score the user's free-answer quiz responses. Call this after reviewing the user's answers
     from get_unscored_quizzes.
-    Requires determine_language to be called first.
 
     session_id : The quiz session ID to score.
     scores     : JSON array of score objects. Each object must have:
