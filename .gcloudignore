@@ -4,6 +4,8 @@
 .gcloudignore
 .git
 #!include:.gitignore
+# gitignored, but the MCP image build needs it
+!dynamic_prompt/requirements.lock.txt
 # Junctions created by `just links-sync` (point outside this repository)
 plans
 _umbrella

@@ -10,7 +10,7 @@ variable "region" {
 }
 
 variable "image_tag" {
-  description = "Container image tag (Cloud Build で事前にビルド)"
+  description = "MCP のイメージのタグ。task cloud:mcp:build がビルドごとに mcp_image.auto.tfvars へ書く"
   type        = string
   default     = "latest"
 }

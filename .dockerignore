@@ -16,6 +16,7 @@
 **/terraform/.terraform
 **/*.tfstate*
 **/terraform.tfvars
+**/*.auto.tfvars
 # not needed at runtime
 .claude
 # Junctions created by `just links-sync` (point outside this repository)

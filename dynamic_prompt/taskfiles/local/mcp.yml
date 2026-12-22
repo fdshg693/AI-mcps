@@ -8,6 +8,7 @@ tasks:
       dir: "{{.ROOT_DIR}}"
     desc: MCP サーバの Docker イメージを手元でビルドする
     cmds:
+      - task: ::lock:export
       - docker build -f infra/Dockerfile -t dynamic-prompt {{.REPO_ROOT}}
 
   run:

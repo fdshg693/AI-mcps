@@ -24,8 +24,12 @@ __pycache__/
 *.db-shm
 *.db-wal
 
+# dynamic_prompt image: exported from the umbrella uv.lock on every build (`task lock:export`)
+dynamic_prompt/requirements.lock.txt
+
 # Terraform
 *terraform.tfvars
+*.auto.tfvars
 *.tfstate*
 .terraform/
 # --- Tool-wide ignores shared with the other submodules (kept in sync by hand with the
