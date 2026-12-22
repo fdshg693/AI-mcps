@@ -6,17 +6,22 @@ tasks:
   build:
     <<: &pkg
       dir: "{{.ROOT_DIR}}"
-    desc: MCP イメージを Cloud Build でビルドして Artifact Registry へ push する
+    desc: MCP イメージを Cloud Build でビルドして push し、そのタグを次の terraform apply に渡す
     preconditions:
       - sh: test -n "{{.PROJECT_ID}}"
         msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
     cmds:
+      - task: ::lock:export
+      # タグはビルドごとに変える。同じタグのままだと terraform に差分が出ず、新しいイメージに切り替わらない
       - |
+        tag="{{now | date "20060102-150405"}}-$(git rev-parse --short HEAD)"
         gcloud builds submit \
           --project="{{.PROJECT_ID}}" \
           --config "{{.ROOT_DIR}}/infra/cloudbuild.yaml" \
-          --substitutions=_IMAGE="{{.MCP_IMAGE}}" \
+          --substitutions=_IMAGE="{{.MCP_IMAGE_REPO}}:$tag" \
           "{{.REPO_ROOT}}"
+        printf 'image_tag = "%s"\n' "$tag" > infra/terraform/mcp_image.auto.tfvars
+        echo "image_tag = $tag"
 
   deploy:
     <<: *pkg

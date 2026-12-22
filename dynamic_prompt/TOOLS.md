@@ -20,9 +20,9 @@ dynamic_prompt が公開している 14 個の MCP ツールと、それらの�
                      └───────────┬────────────┘
                                  │
                      ┌───────────▼────────────┐
-                     │   determine_language   │  ← セッションに対象言語を設定
+                     │   determine_language   │  ← 対象言語のコードを得る
                      └───────────┬────────────┘
-                                 │ (これ以降のツールはすべて言語設定が前提)
+                                 │ (これ以降は language 引数でコードを渡す)
           ┌──────────────────────┼──────────────────────┐
           │                      │                      │
   ┌───────▼──────┐      ┌────────▼────────┐    ┌────────▼────────┐
@@ -30,13 +30,13 @@ dynamic_prompt が公開している 14 個の MCP ツールと、それらの�
   └──────────────┘      └─────────────────┘    └─────────────────┘
 ```
 
-`determine_language` で言語をセットしないと、語彙・クイズ・話題系のツールはすべてエラーになる (`session.lang_is_set` チェック)。
+サーバーは学習言語を覚えない。語彙・クイズ・話題系のツールは `language` が必須の引数で、`determine_language` が返したコードを毎回渡す。セッション ID を取るツール（`score_free_answers`、`reissue_quiz_link`）には要らない。
 
 ## 複数の学習者（クラウドの HTTP）
 
 - Google ログインのある MCP では、語彙・クイズ・話題のツールは呼び出し元のメールの行だけを読み書きする。他人の単語・クイズ・話題は取得にも更新にも出てこない。
 - セッション ID を取るツール（`score_free_answers`、`reissue_quiz_link`）に他人のセッション ID を渡すと、存在しないときと同じ「No quiz session」が返る。
-- 学習言語は MCP の接続ごと。別の接続（別の学習者、または同じ人の別の会話）では `determine_language` をやり直す。
+- 学習言語は呼び出しごとの引数なので、別の学習者や、同じ人の別の会話とは混ざらない。
 - 設定 YAML と `vocab_get_limit` などは全員で共有する。
 - stdio と、Google ログインの無い HTTP にはメールが無い。絞りは掛からず、一人用のまま。
 
@@ -44,19 +44,19 @@ dynamic_prompt が公開している 14 個の MCP ツールと、それらの�
 
 ## セッション初期化
 
-### `get_instruction(name)`
+### `get_instruction(name, language)`
 
 YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定義された指示文を取得して AI に渡す。`init` / `general` などの instruction 名を引数に取る。
 
 - **役割**: AI に「今このセッションで何をすべきか」をユーザー設定 (母語など) や言語プロファイル (教え方ガイドなど) と一緒に渡す。
-- **依存**: `requires_language: true` の指示は `determine_language` 後でないと取得できない (例外メッセージで案内される)。
-- **典型呼び出し順**: 会話冒頭で `get_instruction("init")` → AI が言語を判定して `determine_language` → 必要に応じて `get_instruction("general")` などをその都度取得。
+- **依存**: `requires_language: true` の指示 (`init` 以外) には `language` が要る。無いと、渡し方を案内する文が返る。
+- **典型呼び出し順**: 会話冒頭で `get_instruction("init")` → AI が言語を判定して `determine_language` → 必要に応じて `get_instruction("general", language="fr")` などをその都度取得。
 
 ### `determine_language(language)`
 
-セッションの学習対象言語を設定する。言語コード (`en`)・正式名 (`English`)・別名 (`英語`) のいずれでも受け付ける。
+学習対象言語を調べて、以降のツールに渡すコードを返す。言語コード (`en`)・正式名 (`English`)・別名 (`英語`) のいずれでも受け付ける。
 
-- **役割**: 以降のツールすべてが参照する「現在の対象言語」を確定する。言語は MCP の接続ごとに持ち、プロセス全体では共有しない（同時に使う学習者の言語は入れ替わらない）。接続が切れると消える。
+- **役割**: 言語名をコードにそろえる。何も保存しない（理由は [ARCHITECTURE.md](docs/ARCHITECTURE.md)）。他のツールの `language` も名前や別名を受け付けるが、未登録の言語は渡した文字列がそのままコードになるので、返ってきたものを使う。
 - **依存**: なし (最初に呼ぶべきツール)。
 - **未登録言語**: `languages/` に YAML がない言語を渡すと `_default.yaml` のプロファイルにフォールバックする (動作はするが教え方ガイドは汎用)。
 
@@ -75,14 +75,14 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
         answer_words ┘      ← 正誤を反映して状態遷移
 ```
 
-### `save_words(words, context)`
+### `save_words(language, words, context)`
 
 会話で出てきた未知語を DB に登録する。既存単語は重複登録されず context だけ上書きされ、状態 (`status`) は維持される。
 
 - **役割**: 語彙ループの入口。
 - **典型シーン**: AI がユーザーの発言/物語で「ユーザーが知らなさそうな単語」を検出したとき。
 
-### `get_words()`
+### `get_words(language)`
 
 復習対象の単語をランダムに取得する。返却件数は [app_config.yaml](prompts/app_config.yaml) の `vocab_get_limit`。
 
@@ -90,7 +90,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
 - **絞り込みルール**: `new` と `needs practice` は常に対象。`review` は `reviewed_at` から `memory_test_period_hours` ([user_config.yaml](prompts/user_config.yaml)) 経過した単語のみ対象 (= 一度正解した単語は時間を置いて再出題)。
 - **連携先**: ここで得た単語を AI が `send_quiz` / `send_free_quiz` のネタにする。
 
-### `answer_words(correct, incorrect)`
+### `answer_words(language, correct, incorrect)`
 
 クイズや会話の中で確認した単語の正誤を DB に反映する。状態遷移はツール内で自動。
 
@@ -110,7 +110,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
                                                       answer_words へ連携
 ```
 
-### `send_quiz(title, questions)`
+### `send_quiz(language, title, questions)`
 
 選択式クイズをブラウザに送信する。選択肢の順序はツール内でシャッフルされ、AI 側は「正解を先頭に置く」だけでよい。
 
@@ -119,7 +119,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
 - **採点**: ブラウザで回答送信した瞬間に Web サーバーが正誤判定して DB に書き込む (AI の介在不要)。
 - **次に呼ぶべきツール**: ユーザーが回答した後 `get_quiz_results`。
 
-### `get_quiz_results(limit)`
+### `get_quiz_results(language, limit)`
 
 直近の採点済みクイズの結果を取得する。選択式・自由回答どちらも返ってくる (自由回答は AI が採点したものに限る)。
 
@@ -146,7 +146,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
                                                   answer_words へ連携
 ```
 
-### `send_free_quiz(title, questions)`
+### `send_free_quiz(language, title, questions)`
 
 自由回答クイズをブラウザに送信する。各問は `model_answer` (模範解答) をセットで持ち、後の採点時に AI が参照する。
 
@@ -161,7 +161,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
 - **戻り値**: ゲート中は `?k=` 付きの新しい URL。ゲートが無いとき（stdio、SQLite）はキー無しのスラッグ URL。呼び出し元にパスワードが無い（未設定または失効）ときは URL を返さない。他人のセッション ID は「No quiz session」。古いキーは期限か個別失効まで残ってよい。
 - **重要**: 送信した直後は採点されない。**必ず後で** `get_unscored_quizzes` → `score_free_answers` を呼ぶこと (ツールの返却メッセージにも次手順が書かれている)。
 
-### `get_unscored_quizzes(limit)`
+### `get_unscored_quizzes(language, limit)`
 
 ユーザーが提出済みで AI 採点がまだのセッションを返す。
 
@@ -184,13 +184,13 @@ AI が物語生成タスク (instructions.yaml の story 系指示) で同じ話
   get_past_topics  ──>  (AI が新しい話題を選ぶ)  ──>  物語生成  ──>  save_story_topic
 ```
 
-### `get_past_topics(limit)`
+### `get_past_topics(language, limit)`
 
 過去に使った話題を新しい順に取得する。
 
 - **役割**: 物語生成**前**に呼んで、話題の重複を AI に避けさせる。
 
-### `save_story_topic(topic, summary)`
+### `save_story_topic(language, topic, summary)`
 
 今回採用した話題を記録する。
 
@@ -208,11 +208,11 @@ AI が物語生成タスク (instructions.yaml の story 系指示) で同じ話
 
 ## 典型的なフルセッション
 
-語彙学習を一通り回すときの呼び出し順の例:
+語彙学習を一通り回すときの呼び出し順の例（3 以降の `language="fr"` は省略。`score_free_answers` 以外のすべてに渡す）:
 
 ```
 1. get_instruction("init")              ← 会話冒頭で AI が初期指示を取得
-2. determine_language("French")         ← 学習言語を確定
+2. determine_language("French")         ← 学習言語のコード (fr) を得る
 3. get_instruction("general")           ← (必要なら) 一般的な進行指示を取得
    ─── ここから自由会話・物語生成など ───
 4. save_words("pomme, lire", ...)       ← 出てきた未知語を保存

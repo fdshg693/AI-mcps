@@ -4,10 +4,8 @@ import json
 
 from starlette.testclient import TestClient
 
-from dynamic_prompt.models import Language
 from dynamic_prompt.quiz_server import _app, quiz_routes
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.session import session
 
 
 def _mc(question: str, correct: str = "A") -> dict:
@@ -114,13 +112,6 @@ class TestSlugRoutes:
 
 
 class TestSendToolUrls:
-    def setup_method(self):
-        self._previous = session._outside_lang
-        session.lang = Language(code="en", label="English")
-
-    def teardown_method(self):
-        session._outside_lang = self._previous
-
     def test_two_sends_return_different_urls_without_answers(self, monkeypatch):
         from dynamic_prompt.tools import quiz
 
@@ -128,8 +119,9 @@ class TestSendToolUrls:
         monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
         monkeypatch.delenv("TRANSPORT", raising=False)
 
-        first = quiz.send_quiz("One", json.dumps([_mc("Q1")]))
+        first = quiz.send_quiz("en", "One", json.dumps([_mc("Q1")]))
         second = quiz.send_free_quiz(
+            "en",
             "Two",
             json.dumps([{"question": "Q2", "model_answer": "secret model"}]),
         )
@@ -157,5 +149,5 @@ class TestSendToolUrls:
         monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
         monkeypatch.setenv("TRANSPORT", "http")
         monkeypatch.setenv("SERVICE_URL", "https://quiz.example.com/")
-        text = quiz.send_quiz("Http", json.dumps([_mc("Q")]))
+        text = quiz.send_quiz("en", "Http", json.dumps([_mc("Q")]))
         assert "URL: https://quiz.example.com/q/" in text

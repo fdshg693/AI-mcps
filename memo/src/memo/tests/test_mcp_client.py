@@ -13,6 +13,7 @@ import json
 import logging
 
 import pytest
+import uvicorn
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
@@ -457,24 +458,63 @@ def test_audit_log_emits_info_line_per_tool_call(caplog):
     assert any("tool=create_memo" in m and "user=logwatcher" in m for m in msgs)
 
 
-def test_audit_log_debug_includes_initialize(caplog):
+@pytest.mark.parametrize(
+    ("mode", "method"), [("legacy", "initialize"), ("auto", "server/discover")]
+)
+def test_audit_log_debug_includes_the_connection_request(caplog, mode, method):
+    # 接続時の要求はプロトコルで違う。2026-07-28 には initialize が無い。
+    async def _connect():
+        async with Client(mcp, mode=mode) as client:
+            await client.list_tools()
+
     set_stdio_user(ADMIN_USER)
     try:
         with caplog.at_level(logging.DEBUG, logger="memo.server.mcp.logging_middleware"):
-            asyncio.run(_list_tool_names())  # 接続時に initialize が走る
+            asyncio.run(_connect())
     finally:
         set_stdio_user(None)
     msgs = [
         r.getMessage() for r in caplog.records if r.name == "memo.server.mcp.logging_middleware"
     ]
-    assert any("method=initialize" in m for m in msgs)
+    assert any(f"method={method} " in m for m in msgs)
+
+
+@pytest.mark.parametrize(("mode", "admin_tools_shown"), [("legacy", True), ("auto", False)])
+def test_switch_user_over_real_http(mode, admin_tools_shown):
+    # 2026-07-28 の無認証 HTTP にはセッションが無い。切り替えは client_id で効き、
+    # 管理ツールは隠れたままになる (switch_user はエラーにしない)。
+    async def _run():
+        config = uvicorn.Config(mcp.http_app(path="/mcp"), port=0, log_level="error")
+        server = uvicorn.Server(config)
+        serving = asyncio.create_task(server.serve())
+        while not server.started:
+            assert not serving.done()
+            await asyncio.sleep(0.02)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        url = f"http://127.0.0.1:{port}/mcp?user=alice&client_id=http-{mode}"
+        try:
+            async with Client(url, mode=mode) as client:
+                switched = await client.call_tool("switch_user", {"target": ADMIN_USER})
+                tools = await client.list_tools()
+                return switched.data, {t.name for t in tools}
+        finally:
+            server.should_exit = True
+            await serving
+
+    create_user_db("alice")
+    auth_module.set_http_transport(True)
+    message, names = asyncio.run(_run())
+    assert message.startswith(f"Switched user to '{ADMIN_USER}'")
+    assert auth_module._http_user_by_client[f"http-{mode}"] == ADMIN_USER
+    assert (ADMIN_TOOLS <= names) is admin_tools_shown
+    assert ("有効化できません" in message) is not admin_tools_shown
 
 
 async def _main():
     set_stdio_user(ADMIN_USER)  # admin はシード済みなので必ず接続できる
     async with Client(mcp) as client:
         print("=== Server Info ===")
-        print(f"Name: {client.initialize_result.serverInfo.name}")
+        print(f"Name: {mcp.name}")
         print()
 
         # admin タグのツールはセッションで有効化してから一覧に出る (switch_user 経由)。
@@ -486,8 +526,8 @@ async def _main():
             if tool.description:
                 first_line = tool.description.strip().splitlines()[0]
                 print(f"    {first_line}")
-            if tool.inputSchema and tool.inputSchema.get("properties"):
-                params = ", ".join(tool.inputSchema["properties"].keys())
+            if tool.input_schema.get("properties"):
+                params = ", ".join(tool.input_schema["properties"].keys())
                 print(f"    params: {params}")
             print()
 

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "言語学習サポート用MCPサーバー"
 requires-python = ">=3.11"
 dependencies = [
-    "fastmcp[apps]>=3.1.0",
+    "fastmcp[apps]>=4.2,<5",
     "prefab-ui>=0.13.1",
     "pyyaml>=6.0",
     "google-cloud-storage>=2.18.0",

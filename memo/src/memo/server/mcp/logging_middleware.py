@@ -5,8 +5,12 @@
 セッションが張り替わる様子と、安定鍵である自前 ``?client_id=`` との対応関係が
 追える。
 
-``Middleware.on_message`` は ``initialize`` を含む全メッセージの最外層フックなので、
-ここ一箇所で tools/call も初期化もまとめて捕捉できる (各ツールには手を入れない)。
+プロトコル 2026-07-28 の接続にはセッションも ``initialize`` も無い。``session`` は常に
+None になり、接続時に来るのは ``server/discover``。追跡に使える安定鍵は ``client_id`` だけ。
+
+``Middleware.on_message`` は接続時の ``initialize`` / ``server/discover`` を含む全メッセージの
+最外層フックなので、ここ一箇所で tools/call も接続時の要求もまとめて捕捉できる
+(各ツールには手を入れない)。
 
 出力レベル:
 

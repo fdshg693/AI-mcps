@@ -98,6 +98,8 @@ uv run --package memo memo-admin
 
 トリガは `switch_user` なので、管理者で起動した接続でも一度 `switch_user` で管理者ユーザーへ切り替えると管理ツールが有効になる（自分自身への切り替えで可視性が再適用される）。`switch_user` 自体は admin 専用ではないため常に見える（これが管理者へ到達する入口）。
 
+**プロトコル 2026-07-28 の HTTP 接続では、管理ツールは有効化されない。** 認証の無い HTTP でこのプロトコルを使うと要求どうしを結ぶセッションが無く、「この接続だけ」を表せないためである。ユーザーの切り替えは `client_id` で効き、返答に有効化できない旨が付く。ユーザー管理には `memo-admin` の Web UI か stdio 接続を使う。stdio はどちらのプロトコルでも有効化される。
+
 この「管理者に切り替えると管理ツールが生える」自動有効化は、誰でも無認証で `switch_user` できるローカル運用では危険になり得る。これを丸ごと止めたい場合は、環境変数 `MEMO_ADMIN_TOOLS_AUTO_ENABLE` を `false`（`0` / `no` / `off` でも可）にする。無効化すると、管理者に切り替えても管理ツールは有効化されない。
 
 ```dotenv
@@ -125,7 +127,7 @@ OPENAI_API_KEY=sk-...
 ツール呼び出しは監査ログとして 1 行ずつ記録される（出力先は **stderr**。stdio では stdout が MCP プロトコル本体に使われるため）。
 
 - **既定（INFO）**: ツール呼び出しごとに `tool=… user=… client_id=… session=…` の 1 行。`session` は `Mcp-Session-Id`。
-- **`--debug`（または `MEMO_LOG_DEBUG=1`）**: `initialize` を含む全メソッドについて、`request_id` / `client_id` / 解決前の `?user=`（`raw_user`） / 解決後のユーザー / `session` を出力する。`Mcp-Session-Id` が接続を通じて安定し、再接続で張り替わる様子を観察できる。DEBUG 化されるのは `memo.*` のログだけで、ライブラリの DEBUG ノイズは混ざらない。
+- **`--debug`（または `MEMO_LOG_DEBUG=1`）**: `initialize` を含む全メソッドについて、`request_id` / `client_id` / 解決前の `?user=`（`raw_user`） / 解決後のユーザー / `session` を出力する。`Mcp-Session-Id` が接続を通じて安定し、再接続で張り替わる様子を観察できる。プロトコル 2026-07-28 のクライアントには `initialize` もセッションも無いので、代わりに `server/discover` が出て、`session` は `None` になる。DEBUG 化されるのは `memo.*` のログだけで、ライブラリの DEBUG ノイズは混ざらない。
 
 ## 注意点
 

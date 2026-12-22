@@ -1,7 +1,7 @@
 {
   "name": "dynamic-prompt-admin-web",
   "private": true,
-  "packageManager": "pnpm@11.15.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
