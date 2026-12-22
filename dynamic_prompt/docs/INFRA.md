@@ -57,7 +57,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 | Path                             | Content                                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `Dockerfile`                     | Python 3.13-slim + uv. Build context is the **`mcps` submodule root** (not the umbrella root) — pass `-f` to point at this Dockerfile |
-| `../admin-web/Dockerfile`        | Node 22. Same build context. `COPY` paths start at `dynamic_prompt/admin-web/`. Listens on 8080 as the `nextjs` user                  |
+| `../admin-web/Dockerfile`        | Node 26. Same build context. `COPY` paths start at `dynamic_prompt/admin-web/`. Listens on 8080 as the `nextjs` user                  |
 | `firestore-emulator.compose.yml` | Official Cloud SDK emulator image (bundles Java, no host JDK needed). Port 8085 with healthcheck                                      |
 | `cloudbuild.yaml`                | MCP Cloud Build definition; `_IMAGE` substitution var sets the registry path                                                          |
 | `cloudbuild-admin-web.yaml`      | Admin web Cloud Build. Image repository path is `dynamic-prompt/admin`                                                                |

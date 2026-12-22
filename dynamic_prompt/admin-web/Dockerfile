@@ -2,13 +2,13 @@
 # next build imports src/auth.ts, which rejects a missing env. These values are
 # build-only; Cloud Run replaces them at runtime.
 
-FROM node:22-bookworm-slim AS deps
+FROM node:26-bookworm-slim AS deps
 WORKDIR /app
 RUN npm install -g pnpm@12.29.0
 COPY dynamic_prompt/admin-web/package.json dynamic_prompt/admin-web/pnpm-lock.yaml dynamic_prompt/admin-web/pnpm-workspace.yaml ./
 RUN printf 'node-linker=hoisted\n' > .npmrc && pnpm install --frozen-lockfile
 
-FROM node:22-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /app
 RUN npm install -g pnpm@12.29.0
 COPY --from=deps /app/node_modules ./node_modules
@@ -27,7 +27,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     PROMPTS_PREFIX=prompts
 RUN pnpm build && mkdir -p public
 
-FROM node:22-bookworm-slim AS runner
+FROM node:26-bookworm-slim AS runner
 WORKDIR /app
 # terraform output at image build. Empty when the state has no outputs yet.
 ARG SERVICE_URL=
