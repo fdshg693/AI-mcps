@@ -4,13 +4,13 @@
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@11.15.0 --activate
+RUN npm install -g pnpm@12.29.0
 COPY dynamic_prompt/admin-web/package.json dynamic_prompt/admin-web/pnpm-lock.yaml dynamic_prompt/admin-web/pnpm-workspace.yaml ./
 RUN printf 'node-linker=hoisted\n' > .npmrc && pnpm install --frozen-lockfile
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@11.15.0 --activate
+RUN npm install -g pnpm@12.29.0
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/.npmrc ./
 COPY dynamic_prompt/admin-web/ ./
