@@ -38,11 +38,11 @@ from itertools import islice
 
 from dynamic_prompt.repo.base import STATUS_UNLEARNED, normalize_owner
 from dynamic_prompt.repo.firestore_repo.support import (
-    _COUNTERS,
     _QUESTIONS,
     _SESSIONS,
     _TOPICS,
     _WORDS,
+    _set_counter,
 )
 from dynamic_prompt.repo.firestore_repo.vocab import _word_doc_id
 
@@ -185,8 +185,8 @@ def _write_firestore(client, data: dict, owner: str) -> None:
     # --- counters: 以降の採番が既存IDと衝突しないよう最大値にセット ---
     max_session = max((s["id"] for s in data["sessions"]), default=0)
     max_topic = max((t["id"] for t in data["topics"]), default=0)
-    client.collection(_COUNTERS).document(_SESSIONS).set({"value": max_session})
-    client.collection(_COUNTERS).document(_TOPICS).set({"value": max_topic})
+    _set_counter(client, _SESSIONS, max_session)
+    _set_counter(client, _TOPICS, max_topic)
 
 
 def _count_firestore(client) -> dict:
