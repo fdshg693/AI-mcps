@@ -14,7 +14,13 @@ from string import Formatter
 import yaml
 
 from dynamic_prompt.config_source import ConfigSource
-from dynamic_prompt.models import AppConfig, Language, UserConfig
+from dynamic_prompt.models import (
+    AVAILABLE_LEARNING_LANGUAGES_VAR,
+    LANGUAGE_TEMPLATE_FIELDS,
+    AppConfig,
+    Language,
+    UserConfig,
+)
 
 ROOT_FILES = ("user_config.yaml", "app_config.yaml", "instructions.yaml")
 UNDELETABLE = frozenset((*ROOT_FILES, "languages/_default.yaml"))
@@ -25,8 +31,8 @@ _USER_CONFIG_KEYS = frozenset(f.name for f in fields(UserConfig))
 _APP_CONFIG_KEYS = frozenset(f.name for f in fields(AppConfig))
 _LANGUAGE_KEYS = frozenset(f.name for f in fields(Language))
 _LANGUAGE_REQUIRED = _LANGUAGE_KEYS - {"aliases"}
-_LANGUAGE_VARS = _LANGUAGE_KEYS - {"code", "aliases"}
-_USER_CONFIG_VARS = _USER_CONFIG_KEYS | {"available_learning_languages"}
+_LANGUAGE_VARS = frozenset(LANGUAGE_TEMPLATE_FIELDS)
+_USER_CONFIG_VARS = _USER_CONFIG_KEYS | {AVAILABLE_LEARNING_LANGUAGES_VAR}
 
 _LANGUAGE_FILE = re.compile(r"^languages/([A-Za-z0-9_][A-Za-z0-9._-]*)\.yaml$")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
