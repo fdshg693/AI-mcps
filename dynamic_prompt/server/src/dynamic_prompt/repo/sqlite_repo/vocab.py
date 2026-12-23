@@ -9,6 +9,7 @@ from dynamic_prompt.repo.base import (
     admin_vocab_row,
     admin_vocab_updates,
     normalize_owner,
+    normalize_word,
     vocab_transition,
 )
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
@@ -17,7 +18,7 @@ from dynamic_prompt.repo.sqlite_repo.schema import init_db
 
 def _save_word(db: sqlite3.Connection, lang: str, word: str, context: str, owner: str) -> str:
     """単語を保存する。既存ステータスは保持する。同じ所有者の行だけを更新する。"""
-    w = word.strip().lower()
+    w = normalize_word(word)
     if not w:
         return ""
     ctx = context.strip() or None
@@ -35,7 +36,7 @@ def _process_answer(
     db: sqlite3.Connection, lang: str, word: str, is_correct: bool, owner: str
 ) -> str:
     """ステータス遷移を適用し、結果メッセージを返す。"""
-    w = word.strip().lower()
+    w = normalize_word(word)
     row = db.execute(
         "SELECT status FROM unknown_words WHERE lang = ? AND word = ? AND owner = ?",
         (lang, w, owner),

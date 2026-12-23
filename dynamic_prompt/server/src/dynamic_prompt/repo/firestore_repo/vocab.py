@@ -13,6 +13,7 @@ from dynamic_prompt.repo.base import (
     admin_vocab_row,
     admin_vocab_updates,
     normalize_owner,
+    normalize_word,
     stored_owner_matches,
     vocab_transition,
 )
@@ -48,7 +49,7 @@ class FirestoreVocabRepo:
         ctx = context.strip()
         saved: list[str] = []
         for word in words:
-            w = word.strip().lower()
+            w = normalize_word(word)
             if not w:
                 continue
             ref = self._client.collection(_WORDS).document(_word_doc_id(owner, lang, w))
@@ -154,7 +155,7 @@ class FirestoreVocabRepo:
         return results
 
     def _process_answer(self, lang: str, word: str, is_correct: bool, owner: str) -> str:
-        w = word.strip().lower()
+        w = normalize_word(word)
         label = word.strip()
         ref = self._client.collection(_WORDS).document(_word_doc_id(owner, lang, w))
         snap = ref.get()

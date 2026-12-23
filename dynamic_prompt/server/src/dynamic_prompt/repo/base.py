@@ -57,6 +57,11 @@ def stored_owner_matches(stored: object, owner: str) -> bool:
     return normalize_owner(stored) == normalize_owner(owner)
 
 
+def normalize_word(word: str) -> str:
+    """語彙の単語を、保存と検索のキーにする形へ正規化する。前後の空白を除いて小文字にする。"""
+    return word.strip().lower()
+
+
 def empty_submit_result(session_id: int) -> dict:
     """所有者不一致などで採点しなかったときの提出結果。"""
     return {
