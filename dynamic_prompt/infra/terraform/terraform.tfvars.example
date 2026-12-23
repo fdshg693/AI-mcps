@@ -10,6 +10,7 @@ quiz_cookie_secret   = "replace-with-openssl-rand-hex-32"
 # 管理 Web（dynamic-prompt-admin）。秘密に実値を書かない。
 # admin_service_url は https://dynamic-prompt-admin-<PROJECT_NUMBER>.asia-northeast1.run.app
 # OAuth のリダイレクトは {admin_service_url}/api/auth/callback/google
+# admin_image は最初の apply までの仮の値。task cloud:admin:build がビルドごとに admin_image.auto.tfvars へ書き、そちらが優先される
 admin_image                = "asia-northeast1-docker.pkg.dev/your-gcp-project-id/dynamic-prompt/admin:latest"
 nextauth_secret            = "replace-with-openssl-rand-hex-32"
 admin_google_client_id     = "your-admin-google-client-id"

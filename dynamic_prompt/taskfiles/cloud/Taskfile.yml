@@ -13,7 +13,7 @@ includes:
     vars:
       PROJECT_ID: "{{.PROJECT_ID}}"
       REPO_ROOT: "{{.REPO_ROOT}}"
-      ADMIN_IMAGE: "{{.ADMIN_IMAGE}}"
+      ADMIN_IMAGE_REPO: "{{.ADMIN_IMAGE_REPO}}"
   terraform:
     taskfile: ./terraform.yml
   prompts:
