@@ -214,6 +214,207 @@ class TestVocab:
 
 
 # ---------------------------------------------------------------------------
+# Vocab status transitions (backend specific writes)
+# ---------------------------------------------------------------------------
+
+# (開始 status, 正答か, メッセージ末尾, 遷移後 status。None は削除)
+_TRANSITIONS = [
+    ("unlearned", True, "correct, removed", None),
+    ("wrong", True, "correct, moved to review", "memory_test"),
+    ("memory_test", True, "correct, fully learned", None),
+    ("mystery", True, "correct, fully learned", None),
+    ("unlearned", False, "incorrect, marked difficult", "wrong"),
+    ("wrong", False, "incorrect, stays difficult", "wrong"),
+    ("memory_test", False, "incorrect, back to difficult", "wrong"),
+    ("mystery", False, "incorrect, back to difficult", "wrong"),
+]
+_OLD_REVIEWED_AT = "2000-01-01 00:00:00"
+
+
+class _FakeSnapshot:
+    def __init__(self, data):
+        self.exists = data is not None
+        self._data = data
+
+    def to_dict(self):
+        return None if self._data is None else dict(self._data)
+
+
+class _FakeDocument:
+    def __init__(self, client, key):
+        self._client = client
+        self._key = key
+
+    def get(self):
+        return _FakeSnapshot(self._client.docs.get(self._key))
+
+    def set(self, data):
+        self._client.writes.append(("set", self._key, dict(data)))
+        self._client.docs[self._key] = dict(data)
+
+    def update(self, data):
+        self._client.writes.append(("update", self._key, dict(data)))
+        self._client.docs[self._key].update(data)
+
+    def delete(self):
+        self._client.writes.append(("delete", self._key, None))
+        del self._client.docs[self._key]
+
+
+class _FakeCollection:
+    def __init__(self, client, name):
+        self._client = client
+        self._name = name
+
+    def document(self, doc_id):
+        return _FakeDocument(self._client, (self._name, doc_id))
+
+
+class _FakeFirestore:
+    """エミュレータ無しで書き込み内容を確かめるための最小の代役。"""
+
+    def __init__(self):
+        self.docs = {}
+        self.writes = []
+
+    def collection(self, name):
+        return _FakeCollection(self, name)
+
+
+def _fake_firestore_vocab(words, lang="en", owner=""):
+    from dynamic_prompt.repo.firestore_repo.vocab import FirestoreVocabRepo
+
+    client = _FakeFirestore()
+    vocab = FirestoreVocabRepo(client)
+    vocab.save_words(lang, words, owner=owner)
+    client.writes.clear()
+    return vocab, client
+
+
+class TestFirestoreVocabTransitions:
+    @pytest.mark.parametrize(
+        "status,is_correct,tail,after",
+        [
+            *_TRANSITIONS,
+            (None, True, "correct, fully learned", None),
+            (None, False, "incorrect, back to difficult", "wrong"),
+        ],
+    )
+    def test_transition(self, status, is_correct, tail, after):
+        from google.cloud import firestore
+
+        vocab, client = _fake_firestore_vocab(["apple"])
+        ((key, doc),) = client.docs.items()
+        if status is None:
+            del doc["status"]
+        else:
+            doc["status"] = status
+        doc["reviewed_at"] = _OLD_REVIEWED_AT
+
+        answers = (["  ApPle "], []) if is_correct else ([], ["  ApPle "])
+        assert vocab.process_answers("en", *answers) == [f"'ApPle': {tail}"]
+
+        if after is None:
+            assert client.writes == [("delete", key, None)]
+            assert client.docs == {}
+        elif is_correct:
+            expected = {"status": "memory_test", "reviewed_at": firestore.SERVER_TIMESTAMP}
+            assert client.writes == [("update", key, expected)]
+        elif status == "wrong":
+            assert client.writes == []
+            assert client.docs[key]["reviewed_at"] == _OLD_REVIEWED_AT
+        elif status == "unlearned":
+            assert client.writes == [("update", key, {"status": "wrong"})]
+        else:
+            assert client.writes == [("update", key, {"status": "wrong", "reviewed_at": None})]
+
+    def test_not_found_writes_nothing(self):
+        vocab, client = _fake_firestore_vocab(["apple"])
+        assert vocab.process_answers("en", [" Ghost "], ["Phantom"]) == [
+            "'Ghost': not found",
+            "'Phantom': not found",
+        ]
+        assert vocab.process_answers("fr", ["apple"], []) == ["'apple': not found"]
+        assert vocab.process_answers("en", ["apple"], [], owner="b@example.com") == [
+            "'apple': not found"
+        ]
+        assert client.writes == []
+
+    def test_correct_first_and_owner_is_normalized(self):
+        vocab, client = _fake_firestore_vocab(["a", "b"], owner="b@example.com")
+        msgs = vocab.process_answers("en", ["b"], ["a", "b"], owner="B@Example.com")
+        assert msgs == [
+            "'b': correct, removed",
+            "'a': incorrect, marked difficult",
+            "'b': not found",
+        ]
+        assert [(d["word"], d["status"]) for d in client.docs.values()] == [("a", "wrong")]
+
+
+@pytest.fixture
+def sqlite_vocab():
+    from dynamic_prompt.repo.sqlite_repo import connection as conn_mod
+
+    bundle = init_repo("sqlite")
+    with conn_mod._connect_db() as db:
+        db.execute("DELETE FROM unknown_words")
+    return bundle.vocab
+
+
+def _sqlite_word_rows():
+    from dynamic_prompt.repo.sqlite_repo import connection as conn_mod
+
+    with conn_mod._connect_db() as db:
+        rows = db.execute("SELECT owner, lang, word, status, reviewed_at FROM unknown_words")
+        return {(r["owner"], r["lang"], r["word"]): (r["status"], r["reviewed_at"]) for r in rows}
+
+
+class TestSqliteVocabTransitions:
+    @pytest.mark.parametrize("status,is_correct,tail,after", _TRANSITIONS)
+    def test_transition_touches_only_the_target_row(
+        self, sqlite_vocab, status, is_correct, tail, after
+    ):
+        from dynamic_prompt.repo.sqlite_repo import connection as conn_mod
+
+        sqlite_vocab.save_words("en", ["apple", "banana"])
+        sqlite_vocab.save_words("fr", ["apple"])
+        sqlite_vocab.save_words("en", ["apple"], owner="b@example.com")
+        with conn_mod._connect_db() as db:
+            db.execute(
+                "UPDATE unknown_words SET status = ?, reviewed_at = ?", (status, _OLD_REVIEWED_AT)
+            )
+        expected = _sqlite_word_rows()
+
+        answers = (["  ApPle "], []) if is_correct else ([], ["  ApPle "])
+        assert sqlite_vocab.process_answers("en", *answers) == [f"'ApPle': {tail}"]
+
+        rows = _sqlite_word_rows()
+        target = ("", "en", "apple")
+        if after is None:
+            del expected[target]
+        elif is_correct:
+            reviewed_at = rows[target][1]
+            assert reviewed_at is not None and reviewed_at > _OLD_REVIEWED_AT
+            expected[target] = (after, reviewed_at)
+        elif status in ("unlearned", "wrong"):
+            expected[target] = (after, _OLD_REVIEWED_AT)
+        else:
+            expected[target] = (after, None)
+        assert rows == expected
+
+    def test_not_found_and_answer_order(self, sqlite_vocab):
+        sqlite_vocab.save_words("en", ["a", "b"], owner="b@example.com")
+        msgs = sqlite_vocab.process_answers("en", [" Ghost ", "b"], ["a", "b"], "B@Example.com")
+        assert msgs == [
+            "'Ghost': not found",
+            "'b': correct, removed",
+            "'a': incorrect, marked difficult",
+            "'b': not found",
+        ]
+        assert _sqlite_word_rows() == {("b@example.com", "en", "a"): ("wrong", None)}
+
+
+# ---------------------------------------------------------------------------
 # Quiz (MC)
 # ---------------------------------------------------------------------------
 
