@@ -159,3 +159,31 @@ class TestSendToolUrls:
         monkeypatch.setenv("SERVICE_URL", "https://quiz.example.com/")
         text = quiz.send_quiz("Http", json.dumps([_mc("Q")]))
         assert "URL: https://quiz.example.com/q/" in text
+
+    def test_http_mode_service_url_unset_or_empty(self, monkeypatch):
+        from dynamic_prompt.tools import quiz
+
+        monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
+        monkeypatch.setenv("TRANSPORT", "http")
+        monkeypatch.delenv("SERVICE_URL", raising=False)
+        unset = quiz.send_quiz("Unset", json.dumps([_mc("Q")]))
+        monkeypatch.setenv("SERVICE_URL", "")
+        empty = quiz.send_quiz("Empty", json.dumps([_mc("Q")]))
+        assert "URL: http://localhost:8080/q/" in unset
+        assert "URL: /q/" in empty
+
+    def test_stdio_prefers_active_port_then_configured_port(self, monkeypatch):
+        from dynamic_prompt.config import config_store
+        from dynamic_prompt.tools import quiz
+
+        monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
+        monkeypatch.setenv("TRANSPORT", "stdio")
+        monkeypatch.setenv("SERVICE_URL", "https://quiz.example.com")
+        configured = config_store.app_config.quiz_server_port
+        active = configured + 1
+        monkeypatch.setattr(quiz, "get_active_port", lambda: active)
+        running = quiz.send_quiz("Running", json.dumps([_mc("Q")]))
+        monkeypatch.setattr(quiz, "get_active_port", lambda: None)
+        stopped = quiz.send_quiz("Stopped", json.dumps([_mc("Q")]))
+        assert f"URL: http://127.0.0.1:{active}/q/" in running
+        assert f"URL: http://127.0.0.1:{configured}/q/" in stopped
