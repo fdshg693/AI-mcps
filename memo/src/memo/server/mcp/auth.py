@@ -20,6 +20,7 @@
 """
 
 from fastmcp.server.dependencies import get_http_request
+from starlette.requests import Request
 
 # トランスポート種別は起動時に TRANSPORT で確定する不変量。main() が set_http_transport()
 # で一度だけ確定させ、以後はこのフラグを参照する (毎回 get_http_request() の例外で検出しない)。
@@ -51,13 +52,25 @@ def set_stdio_user(user: str | None) -> None:
     _stdio_user = (user or "").strip() or None
 
 
+def query_identity(request: Request) -> tuple[str | None, str | None]:
+    """request のクエリから接続識別の ``(client_id, user)`` を読む。
+
+    どちらも前後の空白を除き、空なら None。``user`` は生の ``?user=`` で、
+    解決後のユーザーは current_user() が返す。認証と監査ログはこの関数を共有する。
+    """
+    client_id = (request.query_params.get("client_id") or "").strip() or None
+    user = (request.query_params.get("user") or "").strip() or None
+    return client_id, user
+
+
 def http_client_id() -> str | None:
     """HTTP の安定接続識別子 ``?client_id=`` を返す (無ければ None)。
 
     HTTP モードでのみ呼ぶこと (リクエストコンテキスト内であることが前提)。
     logging_middleware が観測する client_id と同一ソース。
     """
-    return (get_http_request().query_params.get("client_id") or "").strip() or None
+    client_id, _ = query_identity(get_http_request())
+    return client_id
 
 
 def switch_http_user(client_id: str, target: str) -> None:
@@ -80,9 +93,7 @@ def current_user() -> str | None:
     # HTTP モードのツール/ミドルウェア呼び出しは必ずリクエストコンテキスト内。
     # 万一外で呼ばれれば get_http_request() が例外を投げるが、それは握り潰さず
     # 表に出す (黙って stdio 扱いにすると誤ったユーザー解決を隠してしまうため)。
-    request = get_http_request()
-    query_user = (request.query_params.get("user") or "").strip() or None
-    client_id = (request.query_params.get("client_id") or "").strip() or None
+    client_id, query_user = query_identity(get_http_request())
     if client_id is None:
         return query_user  # 後方互換: client_id 無し → 従来の ?user=
     if query_user is not None:
