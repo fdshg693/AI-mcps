@@ -13,6 +13,7 @@ from starlette.routing import Route
 
 from dynamic_prompt.quiz_gate import (
     access_mode,
+    find_quiz_by_slug,
     format_ts,
     issue_temp_key,
     public_credential,
@@ -194,11 +195,10 @@ async def quiz_gate_issue_link(request: Request) -> JSONResponse:
     if not isinstance(slug, str) or not slug.strip():
         return JSONResponse({"error": "slug_required"}, status_code=400)
     slug = slug.strip()
-    quiz_repo = get_repo().quiz
-    owner = quiz_repo.slug_owner(slug)
-    quiz = quiz_repo.get_by_slug(slug, owner) if owner is not None else None
-    if not quiz:
+    found = find_quiz_by_slug(slug)
+    if found is None:
         return JSONResponse({"error": "not_found"}, status_code=404)
+    owner, quiz = found
     if access_mode(owner) != "gated":
         return JSONResponse({"error": "gate_inactive"}, status_code=409)
     raw_key, expires_at = issue_temp_key(slug, int(quiz["session_id"]))

@@ -1,4 +1,4 @@
-"""クイズ入口の照合、クッキー、期限、失敗回数。
+"""クイズ入口の照合、クッキー、期限、失敗回数と、slug からのクイズ取得。
 
 ゲートの条件は ``TRANSPORT=http`` かつ ``DATA_BACKEND=firestore``。その内側では、
 資格情報・クッキー・失敗回数・世代はクイズの所有者ごと。パスワードの無い所有者は
@@ -236,6 +236,18 @@ def matching_live_key(slug: str, raw_key: str, now: datetime) -> TempKey | None:
 
 def slug_has_live_key(slug: str, now: datetime) -> bool:
     return any(temp_key_is_live(key, now) for key in get_repo().gate.keys_for_slug(slug))
+
+
+def find_quiz_by_slug(slug: str) -> tuple[str, dict] | None:
+    """スラッグのセッションと、その所有者。slug は全表で一意なので所有者を問わず引く。"""
+    quiz_repo = get_repo().quiz
+    owner = quiz_repo.slug_owner(slug)
+    if owner is None:
+        return None
+    quiz = quiz_repo.get_by_slug(slug, owner)
+    if not quiz:
+        return None
+    return owner, quiz
 
 
 def seal_cookie(owner: str, generation: int, expires_at: datetime, secret: str) -> str:
