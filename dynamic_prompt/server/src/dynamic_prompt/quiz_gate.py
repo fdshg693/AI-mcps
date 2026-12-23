@@ -296,13 +296,25 @@ def cookie_owner(token: str | None, now: datetime) -> str | None:
     return cred.owner
 
 
+def public_service_url() -> str:
+    """クイズリンクに使う公開 URL。``SERVICE_URL``（未設定なら localhost:8080）から末尾の ``/`` を除く。"""
+    return os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
+
+
+def quiz_url(base_url: str, slug: str, raw_key: str | None = None) -> str:
+    """スラッグのクイズページの URL。``raw_key`` があれば一時キーをクエリに付ける。"""
+    url = f"{base_url.rstrip('/')}/q/{slug}"
+    if raw_key is None:
+        return url
+    return f"{url}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
+
+
 def gated_quiz_url(base_url: str, slug: str, session_id: int, *, owner: str = "") -> str:
     """所有者がゲート中のときだけクエリに生の一時キーを載せる。それ以外はスラッグ URL のまま。"""
-    url = f"{base_url.rstrip('/')}/q/{slug}"
     if access_mode(owner) != "gated":
-        return url
+        return quiz_url(base_url, slug)
     raw_key, _expires = issue_temp_key(slug, session_id)
-    return f"{url}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
+    return quiz_url(base_url, slug, raw_key)
 
 
 def _b64(raw: bytes) -> str:

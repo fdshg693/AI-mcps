@@ -6,7 +6,7 @@ import random
 
 from dynamic_prompt.config import config_store
 from dynamic_prompt.mcp import mcp
-from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url
+from dynamic_prompt.quiz_gate import access_mode, gated_quiz_url, public_service_url
 from dynamic_prompt.quiz_server import browser_quiz_view, get_active_port, push_quiz
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.base import new_quiz_slug
@@ -33,7 +33,7 @@ def _shuffle_choices(questions: list[dict]) -> list[dict]:
 def _quiz_origin() -> str:
     """HTTP は ``SERVICE_URL``、stdio は起動中ポートの localhost。"""
     if os.environ.get("TRANSPORT") == "http":
-        return os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
+        return public_service_url()
     port = get_active_port() or config_store.app_config.quiz_server_port
     return f"http://127.0.0.1:{port}"
 
