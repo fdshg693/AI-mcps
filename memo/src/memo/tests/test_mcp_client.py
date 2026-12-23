@@ -11,6 +11,7 @@ stdio と同じく `set_stdio_user()` で固定する。
 import asyncio
 import json
 import logging
+from types import SimpleNamespace
 
 import pytest
 from fastmcp import Client
@@ -22,8 +23,10 @@ from memo.repository.category import create_category_db
 from memo.repository.memo import create_memo_db
 from memo.repository.user import create_user_db, get_user_db
 from memo.server.mcp import auth as auth_module
+from memo.server.mcp import logging_middleware as logging_module
 from memo.server.mcp.app import mcp  # init_db() はモジュール読み込み時に実行される
 from memo.server.mcp.auth import set_stdio_user
+from memo.server.mcp.logging_middleware import AuditLogMiddleware
 from memo.service import memo as service
 
 # admin タグの付いた管理ツール。admin に切り替わった接続でのみ公開される。
@@ -468,6 +471,123 @@ def test_audit_log_debug_includes_initialize(caplog):
         r.getMessage() for r in caplog.records if r.name == "memo.server.mcp.logging_middleware"
     ]
     assert any("method=initialize" in m for m in msgs)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ({"client_id": "c1"}, "c1"),
+        ({"client_id": "  Mixed-C1  "}, "Mixed-C1"),
+        ({"client_id": ""}, None),
+        ({"client_id": "   "}, None),
+        ({"user": "alice"}, None),
+    ],
+)
+def test_http_client_id_normalizes_query(monkeypatch, query, expected):
+    _patch_http(monkeypatch, query)
+    assert auth_module.http_client_id() == expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ({}, None),
+        ({"user": "   "}, None),
+        ({"user": "  Alice  ", "client_id": "  "}, "Alice"),
+        ({"client_id": "c1"}, None),
+        ({"client_id": "c1", "user": ""}, None),
+    ],
+)
+def test_http_current_user_without_registration(monkeypatch, query, expected):
+    _patch_http(monkeypatch, query)
+    assert auth_module.current_user() == expected
+    assert auth_module._http_user_by_client == {}
+
+
+def test_http_current_user_reads_map_with_client_id_only(monkeypatch):
+    auth_module.switch_http_user("c1", "bob")
+    _patch_http(monkeypatch, {"client_id": " c1 "})
+    assert auth_module.current_user() == "bob"
+    assert auth_module._http_user_by_client == {"c1": "bob"}
+
+
+@pytest.mark.parametrize("func", [auth_module.http_client_id, auth_module.current_user])
+def test_http_identity_outside_request_context_raises(func):
+    auth_module.set_http_transport(True)
+    with pytest.raises(RuntimeError, match="No active HTTP request found"):
+        func()
+
+
+def _run_audit(caplog) -> list[tuple[int, str]]:
+    """監査ミドルウェアに tools/call を1件通し、(レベル, 本文) の一覧を返す。"""
+
+    async def _call_next(context):
+        return "next-result"
+
+    context = SimpleNamespace(
+        method="tools/call",
+        message=SimpleNamespace(name="list_memos"),
+        fastmcp_context=None,
+    )
+    name = "memo.server.mcp.logging_middleware"
+    with caplog.at_level(logging.DEBUG, logger=name):
+        result = asyncio.run(AuditLogMiddleware().on_message(context, _call_next))
+    assert result == "next-result"
+    return [(r.levelno, r.getMessage()) for r in caplog.records if r.name == name]
+
+
+@pytest.mark.parametrize(
+    ("query", "headers", "client_id", "raw_user", "resolved", "session"),
+    [
+        (
+            {"client_id": " c1 ", "user": " alice "},
+            {"mcp-session-id": " s1 "},
+            "c1",
+            "alice",
+            "bob",  # マップの登録値が ?user= より優先される
+            " s1 ",  # セッション ID は生の値のまま
+        ),
+        ({"client_id": "  ", "user": ""}, {"mcp-session-id": ""}, None, None, None, ""),
+        ({}, {}, None, None, None, None),
+    ],
+)
+def test_audit_log_http_fields(
+    monkeypatch, caplog, query, headers, client_id, raw_user, resolved, session
+):
+    auth_module.switch_http_user("c1", "bob")
+    _patch_http(monkeypatch, query, headers)
+    request = _DummyRequest(query, headers)
+    monkeypatch.setattr(logging_module, "get_http_request", lambda: request)
+
+    assert _run_audit(caplog) == [
+        (
+            logging.INFO,
+            f"tool=list_memos user={resolved} client_id={client_id} session={session}",
+        ),
+        (
+            logging.DEBUG,
+            f"method=tools/call request_id=None client_id={client_id} "
+            f"raw_user={raw_user} resolved_user={resolved} session={session}",
+        ),
+    ]
+
+
+def test_audit_log_stdio_does_not_touch_http_request(monkeypatch, caplog):
+    def _fail():
+        raise AssertionError("get_http_request must not be called in stdio mode")
+
+    monkeypatch.setattr(auth_module, "get_http_request", _fail)
+    monkeypatch.setattr(logging_module, "get_http_request", _fail)
+    set_stdio_user("alice")
+
+    assert _run_audit(caplog) == [
+        (logging.INFO, "tool=list_memos user=alice client_id=None session=None"),
+        (
+            logging.DEBUG,
+            "method=tools/call request_id=None client_id=None "
+            "raw_user=None resolved_user=alice session=None",
+        ),
+    ]
 
 
 async def _main():
