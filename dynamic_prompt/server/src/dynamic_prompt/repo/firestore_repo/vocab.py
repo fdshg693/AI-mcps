@@ -14,6 +14,7 @@ from dynamic_prompt.repo.base import (
     admin_vocab_updates,
     normalize_owner,
     stored_owner_matches,
+    vocab_transition,
 )
 from dynamic_prompt.repo.firestore_repo.support import _WORDS, _doc_part, _to_iso
 
@@ -159,30 +160,14 @@ class FirestoreVocabRepo:
         snap = ref.get()
         if not snap.exists:
             return f"'{label}': not found"
-        status = snap.to_dict().get("status")
-
-        if is_correct:
-            if status == STATUS_UNLEARNED:
-                ref.delete()
-                return f"'{label}': correct, removed"
-            if status == STATUS_WRONG:
-                ref.update(
-                    {
-                        "status": STATUS_MEMORY_TEST,
-                        "reviewed_at": firestore.SERVER_TIMESTAMP,
-                    }
-                )
-                return f"'{label}': correct, moved to review"
-            # memory_test
+        transition = vocab_transition(snap.to_dict().get("status"), is_correct)
+        if transition.action == "delete":
             ref.delete()
-            return f"'{label}': correct, fully learned"
-
-        # incorrect
-        if status == STATUS_UNLEARNED:
-            ref.update({"status": STATUS_WRONG})
-            return f"'{label}': incorrect, marked difficult"
-        if status == STATUS_WRONG:
-            return f"'{label}': incorrect, stays difficult"
-        # memory_test
-        ref.update({"status": STATUS_WRONG, "reviewed_at": None})
-        return f"'{label}': incorrect, back to difficult"
+        elif transition.action == "update":
+            changes: dict = {"status": transition.status}
+            if transition.reviewed_at == "now":
+                changes["reviewed_at"] = firestore.SERVER_TIMESTAMP
+            elif transition.reviewed_at == "clear":
+                changes["reviewed_at"] = None
+            ref.update(changes)
+        return f"'{label}': {transition.outcome}"

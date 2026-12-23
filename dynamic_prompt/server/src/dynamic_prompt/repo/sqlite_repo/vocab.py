@@ -9,6 +9,7 @@ from dynamic_prompt.repo.base import (
     admin_vocab_row,
     admin_vocab_updates,
     normalize_owner,
+    vocab_transition,
 )
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 from dynamic_prompt.repo.sqlite_repo.schema import init_db
@@ -42,45 +43,24 @@ def _process_answer(
     if row is None:
         return f"'{word.strip()}': not found"
 
-    status = row["status"]
-
-    if is_correct:
-        if status == STATUS_UNLEARNED:
-            db.execute(
-                "DELETE FROM unknown_words WHERE lang = ? AND word = ? AND owner = ?",
-                (lang, w, owner),
-            )
-            return f"'{word.strip()}': correct, removed"
-        if status == STATUS_WRONG:
-            db.execute(
-                "UPDATE unknown_words SET status = ?, reviewed_at = datetime('now') "
-                "WHERE lang = ? AND word = ? AND owner = ?",
-                (STATUS_MEMORY_TEST, lang, w, owner),
-            )
-            return f"'{word.strip()}': correct, moved to review"
-        # memory_test
+    transition = vocab_transition(row["status"], is_correct)
+    if transition.action == "delete":
         db.execute(
             "DELETE FROM unknown_words WHERE lang = ? AND word = ? AND owner = ?",
             (lang, w, owner),
         )
-        return f"'{word.strip()}': correct, fully learned"
-
-    # incorrect
-    if status == STATUS_UNLEARNED:
+    elif transition.action == "update":
+        reviewed_at_sql = {
+            "unchanged": "",
+            "now": ", reviewed_at = datetime('now')",
+            "clear": ", reviewed_at = NULL",
+        }[transition.reviewed_at]
         db.execute(
-            "UPDATE unknown_words SET status = ? WHERE lang = ? AND word = ? AND owner = ?",
-            (STATUS_WRONG, lang, w, owner),
+            f"UPDATE unknown_words SET status = ?{reviewed_at_sql} "
+            "WHERE lang = ? AND word = ? AND owner = ?",
+            (transition.status, lang, w, owner),
         )
-        return f"'{word.strip()}': incorrect, marked difficult"
-    if status == STATUS_WRONG:
-        return f"'{word.strip()}': incorrect, stays difficult"
-    # memory_test
-    db.execute(
-        "UPDATE unknown_words SET status = ?, reviewed_at = NULL "
-        "WHERE lang = ? AND word = ? AND owner = ?",
-        (STATUS_WRONG, lang, w, owner),
-    )
-    return f"'{word.strip()}': incorrect, back to difficult"
+    return f"'{word.strip()}': {transition.outcome}"
 
 
 def save_words_db(lang: str, words: list[str], context: str = "", owner: str = "") -> list[str]:

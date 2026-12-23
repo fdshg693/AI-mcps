@@ -7,13 +7,42 @@
 import secrets
 from dataclasses import dataclass
 from collections.abc import Callable
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 # 語彙ステータス。sqlite と firestore とツールが同じ3文字列を使う。
 STATUS_UNLEARNED = "unlearned"
 STATUS_WRONG = "wrong"
 STATUS_MEMORY_TEST = "memory_test"
 VOCAB_STATUSES = frozenset({STATUS_UNLEARNED, STATUS_WRONG, STATUS_MEMORY_TEST})
+
+
+@dataclass(frozen=True)
+class VocabTransition:
+    """回答 1 件に対して語彙へ行う操作と、結果メッセージの末尾。"""
+
+    action: Literal["delete", "update", "stay"]
+    outcome: str
+    status: str | None = None
+    reviewed_at: Literal["unchanged", "now", "clear"] = "unchanged"
+
+
+def vocab_transition(status: object, is_correct: bool) -> VocabTransition:
+    """今の status と正誤から遷移を決める。
+
+    unlearned と wrong 以外の status は memory_test として扱う。
+    """
+    if is_correct:
+        if status == STATUS_UNLEARNED:
+            return VocabTransition("delete", "correct, removed")
+        if status == STATUS_WRONG:
+            return VocabTransition("update", "correct, moved to review", STATUS_MEMORY_TEST, "now")
+        return VocabTransition("delete", "correct, fully learned")
+
+    if status == STATUS_UNLEARNED:
+        return VocabTransition("update", "incorrect, marked difficult", STATUS_WRONG)
+    if status == STATUS_WRONG:
+        return VocabTransition("stay", "incorrect, stays difficult")
+    return VocabTransition("update", "incorrect, back to difficult", STATUS_WRONG, "clear")
 
 
 def normalize_owner(owner: str) -> str:
