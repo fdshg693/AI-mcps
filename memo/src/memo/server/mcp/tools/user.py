@@ -15,7 +15,11 @@ from fastmcp import Context
 
 from memo.repository.user import get_user_db
 from memo.service.category import list_categories
-from memo.server.mcp.admin_tools import ADMIN_TOOL_TAG, apply_session_visibility
+from memo.server.mcp.admin_tools import (
+    ADMIN_TOOL_TAG,
+    admin_tools_auto_enable,
+    apply_session_visibility,
+)
 from memo.server.mcp.instance import mcp
 from memo.server.mcp.auth import (
     http_client_id,
@@ -210,5 +214,11 @@ async def switch_user(target: str, ctx: Context) -> str:
 
     # この接続だけ admin タグのツールの可視性を切り替える (セッションレベル可視性)。
     # 管理者判定は名前ではなく切り替え先の is_admin フラグで行う。
-    await apply_session_visibility(ctx, target_user["is_admin"])
-    return f"Switched user to '{target}'{suffix}. {cat_note}"
+    applied = await apply_session_visibility(ctx, target_user["is_admin"])
+    message = f"Switched user to '{target}'{suffix}. {cat_note}"
+    if not applied and target_user["is_admin"] and admin_tools_auto_enable():
+        message += (
+            " この接続にはセッションが無いため、ユーザー管理ツールは有効化できません"
+            " (memo-admin の Web UI か stdio 接続を使ってください)。"
+        )
+    return message

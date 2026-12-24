@@ -1,6 +1,7 @@
 """語彙の取得、保存、正誤の記録。"""
 
 from dynamic_prompt.config import config_store
+from dynamic_prompt.language import resolve_language
 from dynamic_prompt.mcp import mcp
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.base import (
@@ -8,7 +9,7 @@ from dynamic_prompt.repo.base import (
     STATUS_UNLEARNED,
     STATUS_WRONG,
 )
-from dynamic_prompt.session import caller_email, session
+from dynamic_prompt.session import caller_email
 
 _STATUS_LABEL = {
     STATUS_UNLEARNED: "new",
@@ -18,14 +19,15 @@ _STATUS_LABEL = {
 
 
 @mcp.tool
-def get_words() -> str:
+def get_words(language: str) -> str:
     """
     Retrieve random words available for review or quiz use.
-    Requires determine_language to be called first.
     Returns word, status, and context for each word.
     The number of words returned is configured in app_config.yaml.
+
+    language : The code returned by determine_language (e.g. "fr").
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     period = config_store.user_config.memory_test_period_hours
     limit = config_store.app_config.vocab_get_limit
 
@@ -45,16 +47,16 @@ def get_words() -> str:
 
 
 @mcp.tool
-def save_words(words: str, context: str = "") -> str:
+def save_words(language: str, words: str, context: str = "") -> str:
     """
     Save multiple words to the vocabulary list at once.
-    Requires determine_language to be called first.
     If a word already exists, only the context is updated (status is preserved).
 
+    language : The code returned by determine_language (e.g. "fr").
     words   : Comma-separated list of words (e.g. "apple, banana, cherry").
     context : Optional shared context for all words (e.g. the sentence they appeared in).
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     items = [w.strip() for w in words.split(",") if w.strip()]
     if not items:
         return "No words provided."
@@ -67,10 +69,9 @@ def save_words(words: str, context: str = "") -> str:
 
 
 @mcp.tool
-def answer_words(correct: str = "", incorrect: str = "") -> str:
+def answer_words(language: str, correct: str = "", incorrect: str = "") -> str:
     """
     Record quiz results for multiple words at once.
-    Requires determine_language to be called first.
     Status transitions are applied automatically per word.
 
     Words have three status levels:
@@ -78,10 +79,11 @@ def answer_words(correct: str = "", incorrect: str = "") -> str:
     - "needs practice": Correct → "review". Wrong → stays.
     - "review": Correct → fully learned (removed). Wrong → back to "needs practice".
 
+    language  : The code returned by determine_language (e.g. "fr").
     correct   : Comma-separated list of words the user answered correctly (e.g. "apple, banana").
     incorrect : Comma-separated list of words the user answered incorrectly (e.g. "cherry, durian").
     """
-    lang = session.lang.code
+    lang = resolve_language(language).code
     correct_words = [w.strip() for w in correct.split(",") if w.strip()]
     incorrect_words = [w.strip() for w in incorrect.split(",") if w.strip()]
 

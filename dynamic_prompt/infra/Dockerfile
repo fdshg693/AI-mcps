@@ -2,18 +2,23 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-# uv をインストール
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# uv をインストール (ビルド時だけ使う)
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never
 
-# 依存関係を先にインストール (キャッシュ効率化)
-COPY dynamic_prompt/pyproject.toml dynamic_prompt/pyproject.toml
-RUN cd dynamic_prompt && uv sync --no-dev --no-install-project
+# 依存関係を先にインストール (キャッシュ効率化)。
+# 一覧はアンブレラの uv.lock から `task lock:export` が作る。build 系のタスクは先にこれを呼ぶ
+COPY dynamic_prompt/requirements.lock.txt dynamic_prompt/requirements.lock.txt
+RUN uv venv /app/.venv && uv pip sync --require-hashes dynamic_prompt/requirements.lock.txt
 
-# アプリケーションコードをコピー
+# アプリケーションコードをコピー。
+# package_root.py が pyproject.toml と prompts/ をソースの場所から探すので、編集可能な形で入れる。
+# 依存は解決させず、一覧に足りないものがあれば `uv pip check` でビルドを止める
 COPY dynamic_prompt/ dynamic_prompt/
-RUN cd dynamic_prompt && uv sync --no-dev
+RUN uv pip install --no-deps -e ./dynamic_prompt && uv pip check
 
 # 環境変数のデフォルト
+ENV PATH="/app/.venv/bin:$PATH"
 ENV TRANSPORT=http
 ENV HOST=0.0.0.0
 ENV PORT=8080
@@ -21,4 +26,5 @@ ENV DB_PATH=/data/vocab.db
 
 EXPOSE 8080
 
-CMD ["uv", "run", "--project", "dynamic_prompt", "dynamic_prompt"]
+# `uv run` は起動時に依存を解決し直すことがあるので、入れた環境を直接使う
+CMD ["dynamic_prompt"]

@@ -4,13 +4,14 @@ import os
 from dataclasses import asdict
 
 from dynamic_prompt.config import config_store
+from dynamic_prompt.language import resolve_language
 from dynamic_prompt.mcp import mcp
 from dynamic_prompt.models import (
     AVAILABLE_LEARNING_LANGUAGES_VAR,
     LANGUAGE_TEMPLATE_FIELDS,
     Language,
 )
-from dynamic_prompt.session import caller_email, session
+from dynamic_prompt.session import caller_email
 
 
 def _resolve_user_config_vars() -> dict[str, str]:
@@ -20,57 +21,55 @@ def _resolve_user_config_vars() -> dict[str, str]:
     }
 
 
-def _resolve_language_vars() -> dict[str, str]:
-    lang = session.lang
+def _resolve_language_vars(lang: Language) -> dict[str, str]:
     return {name: getattr(lang, name) for name in LANGUAGE_TEMPLATE_FIELDS}
 
 
 _VAR_RESOLVERS: dict[str, callable] = {
     "user_config": _resolve_user_config_vars,
-    "language": _resolve_language_vars,
 }
 
 
-def _render_instruction(name: str) -> str:
+def _render_instruction(name: str, language: str = "") -> str:
     instr = config_store.instructions[name]
-    if instr.requires_language and not session.lang_is_set:
+    if instr.requires_language and not language.strip():
         raise ValueError(
-            f"Instruction '{name}' requires a language to be set. "
-            "Call 'determine_language' tool first."
+            f"Instruction '{name}' requires a language. "
+            "Pass the code returned by 'determine_language' as 'language'."
         )
     ctx: dict[str, str] = {}
     for group in instr.variables:
-        ctx.update(_VAR_RESOLVERS[group]())
+        if group == "language":
+            ctx.update(_resolve_language_vars(resolve_language(language)))
+        else:
+            ctx.update(_VAR_RESOLVERS[group]())
     return instr.template.format_map(ctx)
 
 
 @mcp.tool
 def determine_language(language: str) -> str:
     """
-    Set the target language for the current learning session.
-    Must be called after get_instruction("init") and before get_instruction("general"), vocabulary tools, or any language-dependent instruction.
+    Look up the target language and get the code to use for it.
+    Call this after get_instruction("init"). The server does not remember the language:
+    pass the returned code as the 'language' argument of every tool that takes one.
     Accepts a language code (e.g. "en", "fr"), full name (e.g. "English", "French"), or native name (e.g. "英語"). Case-insensitive.
     """
-    v = language.strip().lower()
-    for lang in config_store.languages.values():
-        candidates = [lang.code, lang.label] + lang.aliases
-        if v in [c.lower() for c in candidates]:
-            session.lang = lang
-            return f"Target language set to {lang.label}."
-    name = language.strip()
-    session.lang = Language(
-        code=name,
-        label=name,
-        user_level=config_store.languages["_default"].user_level,
-        teaching_guide=config_store.languages["_default"].teaching_guide,
+    lang = resolve_language(language)
+    text = (
+        f"Target language: {lang.label}. "
+        f'Pass language="{lang.code}" to every tool that takes a language.'
     )
-    return f"Target language set to {name}. (No detailed support available; using general instructions.)"
+    if lang.code not in config_store.languages:
+        text += " (No detailed support available; using general instructions.)"
+    return text
 
 
 def _get_instruction_description() -> str:
     lines = [
         "Retrieve a specific instruction by name and return its full content as a system prompt.",
         "The returned text contains detailed directives for how to assist the user.",
+        "",
+        "language: The code returned by determine_language. Required for every instruction except init.",
         "",
         "Available instructions:",
     ]
@@ -80,12 +79,12 @@ def _get_instruction_description() -> str:
 
 
 @mcp.tool(description=_get_instruction_description())
-def get_instruction(name: str) -> str:
+def get_instruction(name: str, language: str = "") -> str:
     if name not in config_store.instructions:
         available = ", ".join(config_store.instructions.keys())
         return f"Unknown instruction: '{name}'. Available: {available}"
     try:
-        return _render_instruction(name)
+        return _render_instruction(name, language)
     except ValueError as e:
         return str(e)
 

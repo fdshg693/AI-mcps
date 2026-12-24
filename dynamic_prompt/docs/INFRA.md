@@ -26,7 +26,8 @@ task local:firestore:test              # emulator up + contract tests (sqlite + 
 task local:firestore:migrate           # SQLite -> emulator
 
 # Cloud MCP
-task cloud:mcp:build                   # Cloud Build -> Artifact Registry
+task lock:export                       # umbrella uv.lock -> requirements.lock.txt (the builds run it)
+task cloud:mcp:build                   # Cloud Build -> Artifact Registry, new tag for the next apply
 task cloud:mcp:deploy                  # build, then terraform apply (admin resources included)
 task cloud:mcp:health
 task cloud:mcp:quiz
@@ -56,7 +57,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 | Path                             | Content                                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `Dockerfile`                     | Python 3.13-slim + uv. Build context is the **`mcps` submodule root** (not the umbrella root) — pass `-f` to point at this Dockerfile |
-| `../admin-web/Dockerfile`        | Node 22. Same build context. `COPY` paths start at `dynamic_prompt/admin-web/`. Listens on 8080 as the `nextjs` user                  |
+| `../admin-web/Dockerfile`        | Node 26. Same build context. `COPY` paths start at `dynamic_prompt/admin-web/`. Listens on 8080 as the `nextjs` user                  |
 | `firestore-emulator.compose.yml` | Official Cloud SDK emulator image (bundles Java, no host JDK needed). Port 8085 with healthcheck                                      |
 | `cloudbuild.yaml`                | MCP Cloud Build definition; `_IMAGE` substitution var sets the registry path                                                          |
 | `cloudbuild-admin-web.yaml`      | Admin web Cloud Build. Image repository path is `dynamic-prompt/admin`                                                                |
@@ -86,7 +87,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 - Cloud Run URL: `task cloud:terraform:output` → `service_url` (MCP endpoint: `/mcp`)
 - Artifact Registry: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/server`
 - Upload filters: `.dockerignore` (local `docker build`) and `.gcloudignore` (`gcloud builds submit`) at the submodule root keep `.env`, `*.db`, tfstate/tfvars and the umbrella Junctions out of the build
-- Single instance only (`max_instance_count = 1`): `FASTMCP_HOME=/data/.fastmcp` lives on the GCS mount and is a single writer. Firestore itself can take more than one instance; do not raise the cap until that home directory is safe to share. Separating learners does not depend on the instance count: their data is split by owner, and each MCP connection has its own language
+- Single instance only (`max_instance_count = 1`): `FASTMCP_HOME=/data/.fastmcp` lives on the GCS mount and is a single writer. Firestore itself can take more than one instance; do not raise the cap until that home directory is safe to share. Separating learners does not depend on the instance count: their data is split by owner, and the language is an argument of every call, so stopping the instance loses no learner state
 - Vocabulary, quizzes, and story topics are in Firestore (`DATA_BACKEND=firestore`). The GCS bucket stays mounted at `/data` for FastMCP home and prompt YAML. The pre-switch SQLite snapshot is under `_backup/`, and the former live `vocab.db` (plus `-wal` / `-shm` if present) is under `_archived/`. Keep the archive for at least a week
 - Runtime identity: service account `dynamic-prompt` (`google_service_account.app`), not the default Compute Engine SA. It has `roles/datastore.user` on the project and `roles/storage.objectUser` on the data bucket (GCS volume and prompt YAML)
 - Firestore: one Native database named `(default)` in `region`, with delete protection. Composite indexes are not created
@@ -103,7 +104,7 @@ GCP project ID: tasks that call GCP read `GCP_PROJECT_ID`, else `project_id` in 
 4. Write `infra/terraform/terraform.tfvars` (from `terraform.tfvars.example`), then `task cloud:terraform:init`. Put at least one learner in `allowed_emails` and the administrator in `admin_email` (see [Learners and the administrator](#learners-and-the-administrator)).
 5. Create the APIs and the registry first, because `cloud:mcp:build` pushes into a repo Terraform creates:
    `terraform -chdir=infra/terraform apply -target=google_project_service.apis -target=google_artifact_registry_repository.repo`
-6. `task cloud:mcp:build`. Right after project creation it may fail with `PERMISSION_DENIED ... serviceusage.services.use` even for the owner — IAM propagation; retry after a minute.
+6. `task cloud:mcp:build` and `task cloud:admin:build`; step 8 deploys both images. Right after project creation it may fail with `PERMISSION_DENIED ... serviceusage.services.use` even for the owner — IAM propagation; retry after a minute.
 7. Create the bucket and upload the prompts **before** Cloud Run starts — the server reads `prompts/user_config.yaml` from GCS at startup and exits(1) if it is missing:
    `terraform -chdir=infra/terraform apply -target=google_storage_bucket.data` → `task cloud:prompts:upload`
 8. `task cloud:terraform:apply`, then `task cloud:mcp:health` / `task cloud:mcp:info`. This apply also creates the Firestore database, the runtime service account, and the admin-token env. It also turns on IAP for the admin web; until the custom OAuth client is attached once ([IAP for the admin web](#iap-for-the-admin-web)), a personal Gmail administrator cannot get through it. The service starts with `DATA_BACKEND=firestore` and no `DB_PATH`, so a new project reads an empty Firestore until data is written or migrated. Generate `mcp_admin_token` before the first plan (`openssl rand -hex 32`); the variable has no default.
@@ -113,16 +114,36 @@ If the Cloud Run service is created but its first revision fails, Terraform mark
 ## Known behavior
 
 - `terraform plan` always shows an in-place change on the service-level `scaling` block (`min_instance_count = 0 -> null`). It is a provider quirk and harmless.
-- The Dockerfile runs `uv sync` per package without a lock file (the umbrella `uv.lock` is outside the build context), so dependency versions can differ from the local environment.
-- `uv run` in `CMD` syncs the dev dependency group at container start (a few extra packages), which slows cold starts slightly.
+
+## Image versions
+
+The MCP image holds the same dependency versions as the umbrella `uv.lock`.
+
+- `task lock:export` writes `dynamic_prompt/requirements.lock.txt` (with hashes) from that lock. `local:mcp:build` and `cloud:mcp:build` run it first. The file is gitignored, and `.gcloudignore` lets it through so Cloud Build receives it.
+- The build therefore needs the umbrella checkout. In a standalone clone of `mcps` the task stops with a message.
+- The Dockerfile installs that list, then the package itself without resolving dependencies. `uv pip check` fails the build when `pyproject.toml` needs something the list lacks; run `uv lock` in the umbrella and build again.
+- `CMD` starts the installed environment directly. `uv run` could resolve dependencies again at container start. Inside `dynamic_prompt/`, a bare `uv sync` in the image would do the same, because no lock file is there.
+
+`cloud:mcp:build` gives every build its own tag and writes it to `infra/terraform/mcp_image.auto.tfvars` (gitignored, like the state). The next `terraform apply` deploys that tag, whichever task runs it. With a fixed tag Terraform sees no change and keeps the old revision.
+
+`/health` also succeeds on the old revision, so check the switch itself: `task cloud:mcp:info` must show the new tag as `IMAGE`, `READY` as `True`, and a new `REVISION`. To go back, put the previous tag in `mcp_image.auto.tfvars` and apply.
+
+`cloud:admin:build` does the same for the admin web: it writes the whole image path with a new tag to `infra/terraform/admin_image.auto.tfvars`, which overrides `admin_image` in `terraform.tfvars`. `cloud:admin:check` also succeeds on the old revision. To check the switch, the output of this command must show the new tag and a new revision:
+
+```bash
+gcloud run services describe dynamic-prompt-admin --project=<PROJECT_ID> --region=asia-northeast1 \
+  --format="value(spec.template.spec.containers[0].image, status.latestReadyRevisionName)"
+```
+
+To go back, put the previous tag in `admin_image.auto.tfvars` and apply. If you delete the file, the next apply uses the value in `terraform.tfvars`.
 
 ## Admin web
 
-Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/admin:latest` (`task cloud:admin:build`). The container listens on 8080. Build-time env in the Dockerfile is a dummy set so `next build` can load `src/auth.ts`. Runtime values come only from Cloud Run. Do not set `FIRESTORE_EMULATOR_HOST` in production.
+Service name `dynamic-prompt-admin`, separate from the MCP service. Image: `asia-northeast1-docker.pkg.dev/<project_id>/dynamic-prompt/admin:<tag>` (`task cloud:admin:build`; [Image versions](#image-versions)). The container listens on 8080. Build-time env in the Dockerfile is a dummy set so `next build` can load `src/auth.ts`. Runtime values come only from Cloud Run. Do not set `FIRESTORE_EMULATOR_HOST` in production.
 
 `task cloud:admin:build` reads `service_url`, `mcp_endpoint`, `admin_service_url`, and `image_repo` from the local Terraform state and passes them as image build args. The dashboard shows those four values. They are empty until the state has outputs, and they stay at the values from the last admin image build. Rebuild after a URL change. Secrets stay in Cloud Run env, not in the image.
 
-`task cloud:admin:deploy` builds that image and runs `cloud:terraform:apply`. It does not update the MCP image. Before apply, run `task cloud:terraform:plan` and confirm the diff is the admin service, its service account, and `iam_admin.tf`. The MCP service stays as it is (`max_instance_count = 1` is unchanged). Publish the MCP image first, or in the same change. An admin web pointed at an MCP image without `GET /admin/api/vocab`, `PATCH` and `DELETE /admin/api/vocab/{id}`, and `GET /admin/api/quizzes` fails the vocabulary screen and the quiz list.
+`task cloud:admin:deploy` builds that image and runs `cloud:terraform:apply`. It does not build the MCP image, but apply does deploy an MCP image that was built and not yet applied ([Image versions](#image-versions)). Before apply, run `task cloud:terraform:plan` and confirm the diff is the admin service, its service account, and `iam_admin.tf`. The MCP service stays as it is (`max_instance_count = 1` is unchanged). Publish the MCP image first, or in the same change. An admin web pointed at an MCP image without `GET /admin/api/vocab`, `PATCH` and `DELETE /admin/api/vocab/{id}`, and `GET /admin/api/quizzes` fails the vocabulary screen and the quiz list.
 
 ### Two applies
 

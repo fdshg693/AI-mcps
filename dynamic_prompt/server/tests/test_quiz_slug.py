@@ -4,10 +4,8 @@ import json
 
 from starlette.testclient import TestClient
 
-from dynamic_prompt.models import Language
 from dynamic_prompt.quiz_server import _app, quiz_routes
 from dynamic_prompt.repo import get_repo
-from dynamic_prompt.session import session
 
 
 def _mc(question: str, correct: str = "A") -> dict:
@@ -114,13 +112,6 @@ class TestSlugRoutes:
 
 
 class TestSendToolUrls:
-    def setup_method(self):
-        self._previous = session._outside_lang
-        session.lang = Language(code="en", label="English")
-
-    def teardown_method(self):
-        session._outside_lang = self._previous
-
     def test_two_sends_return_different_urls_without_answers(self, monkeypatch):
         from dynamic_prompt.tools import quiz
 
@@ -128,8 +119,9 @@ class TestSendToolUrls:
         monkeypatch.setattr(quiz, "push_quiz", lambda data: pushed.append(data))
         monkeypatch.delenv("TRANSPORT", raising=False)
 
-        first = quiz.send_quiz("One", json.dumps([_mc("Q1")]))
+        first = quiz.send_quiz("en", "One", json.dumps([_mc("Q1")]))
         second = quiz.send_free_quiz(
+            "en",
             "Two",
             json.dumps([{"question": "Q2", "model_answer": "secret model"}]),
         )
@@ -157,7 +149,7 @@ class TestSendToolUrls:
         monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
         monkeypatch.setenv("TRANSPORT", "http")
         monkeypatch.setenv("SERVICE_URL", "https://quiz.example.com/")
-        text = quiz.send_quiz("Http", json.dumps([_mc("Q")]))
+        text = quiz.send_quiz("en", "Http", json.dumps([_mc("Q")]))
         assert "URL: https://quiz.example.com/q/" in text
 
     def test_http_mode_service_url_unset_or_empty(self, monkeypatch):
@@ -166,9 +158,9 @@ class TestSendToolUrls:
         monkeypatch.setattr(quiz, "push_quiz", lambda data: None)
         monkeypatch.setenv("TRANSPORT", "http")
         monkeypatch.delenv("SERVICE_URL", raising=False)
-        unset = quiz.send_quiz("Unset", json.dumps([_mc("Q")]))
+        unset = quiz.send_quiz("en", "Unset", json.dumps([_mc("Q")]))
         monkeypatch.setenv("SERVICE_URL", "")
-        empty = quiz.send_quiz("Empty", json.dumps([_mc("Q")]))
+        empty = quiz.send_quiz("en", "Empty", json.dumps([_mc("Q")]))
         assert "URL: http://localhost:8080/q/" in unset
         assert "URL: /q/" in empty
 
@@ -182,8 +174,8 @@ class TestSendToolUrls:
         configured = config_store.app_config.quiz_server_port
         active = configured + 1
         monkeypatch.setattr(quiz, "get_active_port", lambda: active)
-        running = quiz.send_quiz("Running", json.dumps([_mc("Q")]))
+        running = quiz.send_quiz("en", "Running", json.dumps([_mc("Q")]))
         monkeypatch.setattr(quiz, "get_active_port", lambda: None)
-        stopped = quiz.send_quiz("Stopped", json.dumps([_mc("Q")]))
+        stopped = quiz.send_quiz("en", "Stopped", json.dumps([_mc("Q")]))
         assert f"URL: http://127.0.0.1:{active}/q/" in running
         assert f"URL: http://127.0.0.1:{configured}/q/" in stopped

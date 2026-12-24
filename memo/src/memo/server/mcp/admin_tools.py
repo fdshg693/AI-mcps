@@ -21,9 +21,12 @@ FastMCP が用意した2段構えの可視性 API を使う:
 既定どおり無効のまま)。値は環境変数を優先し、無ければ ``mcps/memo/.env`` にフォールバックする。
 """
 
+import logging
 import os
 
 from memo.infra.env import load_env
+
+logger = logging.getLogger(__name__)
 
 load_env()  # 既に設定済みの環境変数が優先される (.env は上書きしない)
 
@@ -57,15 +60,24 @@ def apply_server_default(mcp) -> None:
     mcp.disable(tags={ADMIN_TOOL_TAG})
 
 
-async def apply_session_visibility(ctx, is_admin: bool) -> None:
+async def apply_session_visibility(ctx, is_admin: bool) -> bool:
     """``switch_user`` 後に、この接続だけ admin タグのツールの可視性を切り替える。
 
     切り替え先ユーザーの ``is_admin`` が立っていて自動有効化が有効なら有効化、
     そうでなければ無効化する (管理者でなくなったら隠す)。管理者判定は名前ではなく
     ``users.is_admin`` フラグで行う。``ctx.enable_components`` / ``disable_components``
     は ``list_changed`` 通知をクライアントへ自動送信する。
+
+    可視性を保存できない接続では False を返し、ツールはサーバーレベルの既定どおり隠れた
+    ままになる。認証の無い HTTP でプロトコル 2026-07-28 を使うと、要求どうしを結ぶ
+    セッションが無く、FastMCP が RuntimeError を投げる。
     """
-    if is_admin and admin_tools_auto_enable():
-        await ctx.enable_components(tags={ADMIN_TOOL_TAG})
-    else:
-        await ctx.disable_components(tags={ADMIN_TOOL_TAG})
+    try:
+        if is_admin and admin_tools_auto_enable():
+            await ctx.enable_components(tags={ADMIN_TOOL_TAG})
+        else:
+            await ctx.disable_components(tags={ADMIN_TOOL_TAG})
+    except RuntimeError as e:
+        logger.warning("admin tool visibility not applied: %s", e)
+        return False
+    return True

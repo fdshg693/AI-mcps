@@ -112,7 +112,7 @@ flowchart TB
 
 stdio のときクイズは別ポートのスレッドで、ツール本体は stdio。HTTP のときは同じイベントループに載る。SSE のキューはプロセスのメモリだけで、インスタンス間では共有しない。`/q/{slug}` は Firestore のそのセッションだけを読む。
 
-`max_instance_count = 1` は Firestore の都合ではない。`FASTMCP_HOME=/data/.fastmcp` が GCS マウント上の単一書き込みだから、インスタンスは 1 のままにする。学習者の分離も台数には依らない。ツールは呼び出し元のメールを所有者として `get_repo()` に渡し、学習言語は MCP の接続ごとに持つ。`ConfigStore` はプロセスに 1 つで共有。
+`max_instance_count = 1` は Firestore の都合ではない。`FASTMCP_HOME=/data/.fastmcp` が GCS マウント上の単一書き込みだから、インスタンスは 1 のままにする。学習者の分離も台数には依らない。ツールは呼び出し元のメールを所有者として `get_repo()` に渡し、学習言語は呼び出しごとに `language` 引数で受け取る。`ConfigStore` はプロセスに 1 つで共有。
 
 ## 認証境界
 

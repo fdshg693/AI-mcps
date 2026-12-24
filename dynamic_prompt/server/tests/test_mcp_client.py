@@ -14,7 +14,7 @@ async def main():
 
     async with Client(mcp) as client:
         print("=== Server Info ===")
-        print(f"Name: {client.initialize_result.serverInfo.name}")
+        print(f"Name: {mcp.name}")
         print()
 
         # ツール一覧
@@ -25,8 +25,8 @@ async def main():
             if tool.description:
                 first_line = tool.description.strip().splitlines()[0]
                 print(f"    {first_line}")
-            if tool.inputSchema and tool.inputSchema.get("properties"):
-                params = ", ".join(tool.inputSchema["properties"].keys())
+            if tool.input_schema.get("properties"):
+                params = ", ".join(tool.input_schema["properties"].keys())
                 print(f"    params: {params}")
             print()
 

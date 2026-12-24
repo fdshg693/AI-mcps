@@ -10,7 +10,7 @@ variable "region" {
 }
 
 variable "image_tag" {
-  description = "Container image tag (Cloud Build で事前にビルド)"
+  description = "MCP のイメージのタグ。task cloud:mcp:build がビルドごとに mcp_image.auto.tfvars へ書く"
   type        = string
   default     = "latest"
 }
@@ -50,7 +50,7 @@ variable "quiz_cookie_secret" {
 }
 
 variable "admin_image" {
-  description = "管理 Web のイメージ（Artifact Registry の dynamic-prompt/admin）。秘密ではないが、プロジェクト ID を含むのでデフォルトは置かない"
+  description = "管理 Web のイメージ（Artifact Registry の dynamic-prompt/admin）。task cloud:admin:build がビルドごとに admin_image.auto.tfvars へ書く。秘密ではないが、プロジェクト ID を含むのでデフォルトは置かない"
   type        = string
 }
 

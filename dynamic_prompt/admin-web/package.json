@@ -1,7 +1,7 @@
 {
   "name": "dynamic-prompt-admin-web",
   "private": true,
-  "packageManager": "pnpm@11.15.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +12,7 @@
     "@google-cloud/storage": "^9.0.0",
     "@monaco-editor/react": "^4.7.0",
     "jose": "^6.2.18",
-    "js-yaml": "4.1.1",
+    "js-yaml": "4.3.3",
     "next": "^16.4.6",
     "next-auth": "5.0.0-beta.32",
     "react": "^19.3.1",
@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^24.10.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "tsx": "^4.20.6",

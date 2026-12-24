@@ -6,11 +6,12 @@ tasks:
   build:
     <<: &pkg
       dir: "{{.ROOT_DIR}}"
-    desc: 管理 Web のイメージを Cloud Build でビルドして Artifact Registry へ push する。接続先は手元の terraform output をイメージに埋め込む
+    desc: 管理 Web のイメージを Cloud Build でビルドして push し、そのタグを次の terraform apply に渡す。接続先は手元の terraform output をイメージに埋め込む
     preconditions:
       - sh: test -n "{{.PROJECT_ID}}"
         msg: "GCP project ID is not set. Export GCP_PROJECT_ID or set project_id in infra/terraform/terraform.tfvars."
     cmds:
+      # タグはビルドごとに変える。同じタグのままだと terraform に差分が出ず、新しいイメージに切り替わらない
       - |
         tf_out() {
           terraform -chdir=infra/terraform output -raw "$1" 2>/dev/null || true
@@ -19,7 +20,8 @@ tasks:
         mcp_endpoint="$(tf_out mcp_endpoint)"
         image_repo="$(tf_out image_repo)"
         admin_service_url="$(tf_out admin_service_url)"
-        subs="_IMAGE={{.ADMIN_IMAGE}}"
+        image="{{.ADMIN_IMAGE_REPO}}:{{now | date "20060102-150405"}}-$(git rev-parse --short HEAD)"
+        subs="_IMAGE=$image"
         add() {
           if [ -n "$2" ]; then
             subs="${subs},$1=$2"
@@ -34,6 +36,8 @@ tasks:
           --config "{{.ROOT_DIR}}/infra/cloudbuild-admin-web.yaml" \
           --substitutions="$subs" \
           "{{.REPO_ROOT}}"
+        printf 'admin_image = "%s"\n' "$image" > infra/terraform/admin_image.auto.tfvars
+        echo "admin_image = $image"
 
   deploy:
     <<: *pkg
@@ -52,18 +56,22 @@ tasks:
     <<: *pkg
     desc: 管理 Web の未認証疎通を確認する（login・画面・API のどれも、アプリより前に IAP がサインインを求める）
     cmds:
+      # Windows の Task では、変数名 path は PATH を上書きし、curl は /dev/null に書けない。grep も無いことがある
       - |
         url=$(terraform -chdir=infra/terraform output -raw admin_service_url)
-        for path in /login /dashboard /api/vocab/1; do
-          headers=$(curl -s -o /dev/null -D - "$url$path")
-          if ! printf '%s\n' "$headers" | grep -Eq '^HTTP/[0-9.]+ (302|401)'; then
-            echo "$path: expected IAP to ask for sign-in (302 or 401)"
-            exit 1
-          fi
-          if ! printf '%s\n' "$headers" | grep -qi '^x-goog-iap-generated-response:'; then
-            echo "$path: the response did not come from IAP"
-            exit 1
-          fi
+        for route in /login /dashboard /api/vocab/1; do
+          result=$(curl -s -o {{if eq OS "windows"}}NUL{{else}}/dev/null{{end}} -w '%{http_code} %header{x-goog-iap-generated-response}' "$url$route")
+          case "$result" in
+            "302 "?*|"401 "?*) echo "$route: ok ($result)" ;;
+            "302 "|"401 ")
+              echo "$route: the response did not come from IAP"
+              exit 1
+              ;;
+            *)
+              echo "$route: expected IAP to ask for sign-in (302 or 401), got $result"
+              exit 1
+              ;;
+          esac
         done
 
   open:

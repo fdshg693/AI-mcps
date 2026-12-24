@@ -3,8 +3,8 @@
 import pytest
 
 from dynamic_prompt.config import config_store
+from dynamic_prompt.language import resolve_language
 from dynamic_prompt.models import Instruction, Language
-from dynamic_prompt.session import session
 from dynamic_prompt.tools.instruction import (
     _render_instruction,
     _resolve_language_vars,
@@ -13,19 +13,23 @@ from dynamic_prompt.tools.instruction import (
 
 
 @pytest.fixture(autouse=True)
-def reset_session():
-    """各テストの前後にセッションをリセットする。"""
-    session._outside_lang = None
-    yield
-    session._outside_lang = None
-
-
-@pytest.fixture(autouse=True)
 def save_instructions():
     """各テストの前後に instructions を復元する。"""
     original = config_store.instructions
     yield
     config_store.instructions = original
+
+
+@pytest.fixture
+def use_language():
+    """登録済みの言語を 1 つ差し替える。"""
+    original = config_store.languages
+
+    def _use(lang: Language) -> None:
+        config_store.languages = {**original, lang.code: lang}
+
+    yield _use
+    config_store.languages = original
 
 
 # ---------------------------------------------------------------------------
@@ -56,22 +60,38 @@ class TestResolveUserConfigVars:
 
 class TestResolveLanguageVars:
     def test_returns_language_fields(self):
-        session.lang = Language(
+        lang = Language(
             code="en",
             label="English",
             user_level="Beginner",
             teaching_guide="Teach in English",
         )
-        result = _resolve_language_vars()
+        result = _resolve_language_vars(lang)
         assert result == {
             "label": "English",
             "user_level": "Beginner",
             "teaching_guide": "Teach in English",
         }
 
-    def test_raises_without_language(self):
-        with pytest.raises(ValueError, match="not determined yet"):
-            _resolve_language_vars()
+
+class TestResolveLanguage:
+    @pytest.mark.parametrize("given", ["fr", "French", " FRENCH "])
+    def test_code_and_label_give_the_registered_language(self, given):
+        assert resolve_language(given) is config_store.languages["fr"]
+
+    def test_unregistered_name_uses_the_default_profile(self):
+        lang = resolve_language(" Klingon ")
+        default = config_store.languages["_default"]
+        assert (lang.code, lang.label) == ("Klingon", "Klingon")
+        assert (lang.user_level, lang.teaching_guide) == (
+            default.user_level,
+            default.teaching_guide,
+        )
+
+    @pytest.mark.parametrize("given", ["", "  "])
+    def test_empty_is_rejected(self, given):
+        with pytest.raises(ValueError, match="No language given"):
+            resolve_language(given)
 
 
 # ---------------------------------------------------------------------------
@@ -104,13 +124,14 @@ class TestRenderInstruction:
         assert "Native:" in result
         assert result != "Native: {native_language}"
 
-    def test_instruction_with_language_vars(self):
-        session.lang = Language(
+    def test_instruction_with_language_vars(self, use_language):
+        lang = Language(
             code="fr",
             label="French",
             user_level="Intermediate",
             teaching_guide="Teach basics",
         )
+        use_language(lang)
         instr = Instruction(
             name="test_lang",
             description="Language test",
@@ -119,15 +140,16 @@ class TestRenderInstruction:
             variables={"language": ["label", "user_level"]},
         )
         config_store.instructions = {"test_lang": instr}
-        assert _render_instruction("test_lang") == "Learn French at Intermediate level"
+        assert _render_instruction("test_lang", "fr") == "Learn French at Intermediate level"
 
-    def test_instruction_with_multiple_variable_groups(self):
-        session.lang = Language(
+    def test_instruction_with_multiple_variable_groups(self, use_language):
+        lang = Language(
             code="en",
             label="English",
             user_level="Advanced",
             teaching_guide="Advanced guide",
         )
+        use_language(lang)
         instr = Instruction(
             name="multi",
             description="Multi-group",
@@ -139,7 +161,7 @@ class TestRenderInstruction:
             },
         )
         config_store.instructions = {"multi": instr}
-        result = _render_instruction("multi")
+        result = _render_instruction("multi", "en")
         assert "English" in result
         assert "Advanced" in result
 

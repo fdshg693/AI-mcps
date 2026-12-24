@@ -11,7 +11,8 @@
 - `quiz_server.py` — ルート、SSE、ブラウザ向け JSON。キューと待受ポートを持つ。起動はしない
 - `quiz_stdio.py` — stdio のときだけ使う起動（ポートプール、デーモンスレッド、atexit）。HTTP は import しない
 - `static/` — クイズ UI（ビルド不要）
-- `session.py` — 学習言語（MCP の接続ごと。プロセスに 1 つではない）と、検証済みトークンの呼び出し元メール（`caller_email`）。メールが無いプロセスは空
+- `language.py` — ツールの `language` 引数から学習言語を決める（`resolve_language`）。サーバーは言語を保存しない
+- `session.py` — 検証済みトークンの呼び出し元メール（`caller_email`）。メールが無いプロセスは空
 - `models.py` — frozen dataclass
 - `config.py` / `config_source.py` — YAML の読み込みと TTL キャッシュ。ローカルか GCS
 - `migrate_to_firestore.py` — SQLite から Firestore への移行。パッケージ内に残し、`python -m dynamic_prompt.migrate_to_firestore`

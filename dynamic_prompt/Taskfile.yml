@@ -8,6 +8,7 @@ version: "3"
 # cloud:admin      管理 Web の Cloud Build と Cloud Run
 # cloud:terraform  MCP と管理 Web が共有する Terraform
 # cloud:prompts    プロンプト YAML の GCS 同期
+# lock:export      アンブレラの uv.lock から MCP イメージの依存一覧を作る（build が先に呼ぶ）
 #
 # 各タスクの dir はパッケージルート。ネストした include の dir は子に伝わらない。
 
@@ -15,7 +16,6 @@ set: [errexit, pipefail]
 
 vars:
   REGION: asia-northeast1
-  IMAGE_TAG: latest
   CONTAINER: dp-test
   # Docker / Cloud Build のコンテキストは mcps サブモジュールのルート（アンブレラのルートではない）
   REPO_ROOT:
@@ -64,8 +64,8 @@ includes:
       REGION: "{{.REGION}}"
       PROJECT_ID: "{{.PROJECT_ID}}"
       REPO_ROOT: "{{.REPO_ROOT}}"
-      MCP_IMAGE: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/server:{{.IMAGE_TAG}}"
-      ADMIN_IMAGE: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/admin:{{.IMAGE_TAG}}"
+      MCP_IMAGE_REPO: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/server"
+      ADMIN_IMAGE_REPO: "{{.REGION}}-docker.pkg.dev/{{.PROJECT_ID}}/dynamic-prompt/admin"
 
 tasks:
   default:
@@ -73,3 +73,19 @@ tasks:
     silent: true
     cmds:
       - task --list
+
+  lock:export:
+    desc: アンブレラの uv.lock から、MCP イメージに入れる依存の一覧（requirements.lock.txt）を作る
+    vars:
+      UMBRELLA_ROOT:
+        sh: git rev-parse --show-superproject-working-tree
+    preconditions:
+      - sh: test -n "{{.UMBRELLA_ROOT}}" && test -f "{{.UMBRELLA_ROOT}}/uv.lock"
+        msg: "uv.lock not found. The image is pinned to the umbrella repository's uv.lock, so build from a checkout of fdshg693/AI with submodules, not from a standalone clone of mcps."
+    cmds:
+      - >-
+        uv export --quiet --frozen
+        --project "{{.UMBRELLA_ROOT}}"
+        --package dynamic_prompt
+        --no-dev --no-emit-project
+        --output-file "{{.ROOT_DIR}}/requirements.lock.txt"

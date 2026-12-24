@@ -146,7 +146,7 @@ FastMCP が `access_token` + `refresh_token` を返す。
 
 以降、Claude.ai は Bearer トークンで `/mcp` にリクエストを送る。外側の OAuth は FastMCP のアプリの中で完結し、Cloud Run の ID トークンは付かない（MCP の Cloud Run は `allUsers` に `roles/run.invoker`）。
 
-ツールは、検証済みトークンのメール（小文字）を所有者として語彙・クイズ・話題を読み書きする。同じ MCP に別のメールでつないだ学習者のデータは見えない。学習言語は MCP の接続ごとに持つ。
+ツールは、検証済みトークンのメール（小文字）を所有者として語彙・クイズ・話題を読み書きする。同じ MCP に別のメールでつないだ学習者のデータは見えない。学習言語はサーバーに保存せず、ツールの `language` 引数で受け取る。
 
 ```
 POST https://<SERVICE_URL>/mcp
