@@ -95,7 +95,7 @@ YAML テンプレート ([instructions.yaml](prompts/instructions.yaml)) で定�
 クイズや会話の中で確認した単語の正誤を DB に反映する。状態遷移はツール内で自動。
 
 - **役割**: 語彙ループの出口。忘却曲線を回す心臓部。
-- **状態遷移**: `new` で正解 → 削除 / `new` で誤答 → `needs practice` / `needs practice` で正解 → `review` (隠す) / `review` で正解 → 削除。詳細は [CLAUDE.md の Word status levels](CLAUDE.md#word-status-levels)。
+- **状態遷移**: `new` で正解 → 削除 / `new` で誤答 → `needs practice` / `needs practice` で正解 → `review` (隠す) / `review` で正解 → 削除。詳細は [docs/SCHEMA.md の Word status levels](docs/SCHEMA.md#word-status-levels)。
 - **連携元**: 選択式クイズの結果 (`get_quiz_results`) や、AI とのフリーチャット中の口頭確認から呼ばれることを想定。
 
 ---
