@@ -1,4 +1,25 @@
-"""クイズの採点規則と戻り値の形。保存先に依存しない純粋な関数。"""
+"""クイズの採点規則、問題の保存形、戻り値の形。保存先に依存しない純粋な関数。"""
+
+
+def stored_question(index: int, question: dict) -> dict:
+    """出題する 1 問を保存する形にする。回答と採点の欄は含まない。"""
+    if question.get("question_type", "mc") == "free":
+        return {
+            "question_index": index,
+            "question_text": question["question"],
+            "question_type": "free",
+            "choices": [],
+            "correct_index": 0,
+            "model_answer": question.get("model_answer", ""),
+        }
+    return {
+        "question_index": index,
+        "question_text": question["question"],
+        "question_type": "mc",
+        "choices": question["choices"],
+        "correct_index": question["correct_index"],
+        "model_answer": None,
+    }
 
 
 def grade_answer(question: dict, user_answer) -> dict:

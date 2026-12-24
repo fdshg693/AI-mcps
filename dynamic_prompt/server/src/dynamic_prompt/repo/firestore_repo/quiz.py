@@ -15,6 +15,7 @@ from dynamic_prompt.repo.quiz_views import (
     grade_answer,
     quiz_payload,
     recent_result,
+    stored_question,
     submit_result,
     unscored_result,
 )
@@ -74,38 +75,18 @@ class FirestoreQuizRepo:
             },
         )
         for i, q in enumerate(questions):
-            qtype = q.get("question_type", "mc")
+            stored = stored_question(i, q)
             qref = session_ref.collection(_QUESTIONS).document(str(i))
-            if qtype == "free":
-                batch.set(
-                    qref,
-                    {
-                        "question_index": i,
-                        "question_text": q["question"],
-                        "question_type": "free",
-                        "model_answer": q.get("model_answer", ""),
-                        "choices": [],
-                        "correct_index": 0,
-                        "user_answer": None,
-                        "is_correct": None,
-                        "user_answer_text": None,
-                    },
-                )
-            else:
-                batch.set(
-                    qref,
-                    {
-                        "question_index": i,
-                        "question_text": q["question"],
-                        "question_type": "mc",
-                        "choices": list(q["choices"]),
-                        "correct_index": q["correct_index"],
-                        "user_answer": None,
-                        "is_correct": None,
-                        "model_answer": None,
-                        "user_answer_text": None,
-                    },
-                )
+            batch.set(
+                qref,
+                {
+                    **stored,
+                    "choices": list(stored["choices"]),
+                    "user_answer": None,
+                    "is_correct": None,
+                    "user_answer_text": None,
+                },
+            )
         batch.commit()
         return session_id
 

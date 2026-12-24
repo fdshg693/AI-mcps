@@ -14,6 +14,7 @@ from dynamic_prompt.repo.quiz_views import (
     grade_answer,
     quiz_payload,
     recent_result,
+    stored_question,
     submit_result,
     unscored_result,
 )
@@ -38,29 +39,22 @@ def save_quiz_session(
         )
         session_id = cursor.lastrowid
         for i, q in enumerate(questions):
-            qtype = q.get("question_type", "mc")
-            if qtype == "free":
-                db.execute(
-                    """INSERT INTO quiz_questions
-                       (session_id, question_index, question_text, question_type,
-                        model_answer, choices, correct_index)
-                       VALUES (?, ?, ?, 'free', ?, '[]', 0)""",
-                    (session_id, i, q["question"], q.get("model_answer", "")),
-                )
-            else:
-                db.execute(
-                    """INSERT INTO quiz_questions
-                       (session_id, question_index, question_text, choices, correct_index,
-                        question_type)
-                       VALUES (?, ?, ?, ?, ?, 'mc')""",
-                    (
-                        session_id,
-                        i,
-                        q["question"],
-                        json.dumps(q["choices"], ensure_ascii=False),
-                        q["correct_index"],
-                    ),
-                )
+            stored = stored_question(i, q)
+            db.execute(
+                """INSERT INTO quiz_questions
+                   (session_id, question_index, question_text, question_type,
+                    choices, correct_index, model_answer)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    session_id,
+                    stored["question_index"],
+                    stored["question_text"],
+                    stored["question_type"],
+                    json.dumps(stored["choices"], ensure_ascii=False),
+                    stored["correct_index"],
+                    stored["model_answer"],
+                ),
+            )
     return session_id
 
 
