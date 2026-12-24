@@ -213,12 +213,7 @@ def _validate_user_config(text: str) -> list[str]:
     )
     if "native_language" in data:
         errors.extend(_expect_str("user_config.yaml", "native_language", data["native_language"]))
-    if "memory_test_period_hours" in data:
-        errors.extend(
-            _expect_int(
-                "user_config.yaml", "memory_test_period_hours", data["memory_test_period_hours"]
-            )
-        )
+    errors.extend(_int_errors("user_config.yaml", data, _USER_CONFIG_KEYS))
     return errors
 
 
@@ -235,9 +230,7 @@ def _validate_app_config(text: str) -> list[str]:
             unknown_label="未知のキーです",
         )
     )
-    for key in ("vocab_get_limit", "quiz_server_port", "quiz_server_port_pool_size"):
-        if key in data:
-            errors.extend(_expect_int("app_config.yaml", key, data[key]))
+    errors.extend(_int_errors("app_config.yaml", data, _APP_CONFIG_KEYS))
     return errors
 
 
@@ -412,6 +405,14 @@ def _expect_str_list(path: str, key: str, value: object) -> list[str]:
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return []
     return [f"{path}: {key} は文字列の配列です"]
+
+
+def _int_errors(path: str, data: dict, known: frozenset[str]) -> list[str]:
+    errors: list[str] = []
+    for key in _INT_FIELDS:
+        if key in known and key in data:
+            errors.extend(_expect_int(path, key, data[key]))
+    return errors
 
 
 def _expect_int(path: str, key: str, value: object) -> list[str]:
