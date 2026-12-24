@@ -837,3 +837,499 @@ class TestQuizAccess:
         assert repo.gate.revoke_keys_for_slug("slug-a", "2026-01-01 02:00:00") == 0
         other = repo.gate.keys_for_slug("slug-b")[0]
         assert other.revoked_at is None
+
+
+# ---------------------------------------------------------------------------
+# Quiz exact behavior (SQLite and an in-memory Firestore stand-in)
+# ---------------------------------------------------------------------------
+
+
+class _QuizSnapshot:
+    def __init__(self, client, path):
+        self.reference = _QuizDocument(client, path)
+        self.exists = path in client.docs
+        self._data = client.docs.get(path)
+
+    def to_dict(self):
+        return None if self._data is None else dict(self._data)
+
+
+class _QuizDocument:
+    def __init__(self, client, path):
+        self._client = client
+        self.path = path
+
+    def get(self):
+        return _QuizSnapshot(self._client, self.path)
+
+    def collection(self, name):
+        return _QuizQuery(self._client, (*self.path, name))
+
+
+class _QuizQuery:
+    def __init__(self, client, path, filters=(), order=None, count=None):
+        self._client = client
+        self._path = path
+        self._filters = filters
+        self._order = order
+        self._count = count
+
+    def document(self, doc_id):
+        return _QuizDocument(self._client, (*self._path, doc_id))
+
+    def where(self, *, filter):
+        filters = (*self._filters, (filter.field_path, filter.value))
+        return _QuizQuery(self._client, self._path, filters, self._order, self._count)
+
+    def order_by(self, field):
+        return _QuizQuery(self._client, self._path, self._filters, field, self._count)
+
+    def limit(self, count):
+        return _QuizQuery(self._client, self._path, self._filters, self._order, count)
+
+    def stream(self):
+        paths = [
+            path
+            for path, data in self._client.docs.items()
+            if path[:-1] == self._path
+            and all(field in data and data[field] == value for field, value in self._filters)
+        ]
+        if self._order:
+            paths.sort(key=lambda path: self._client.docs[path][self._order])
+        return iter([_QuizSnapshot(self._client, path) for path in paths[: self._count]])
+
+
+class _QuizBatch:
+    def __init__(self, client):
+        self._client = client
+        self._updates = []
+
+    def update(self, reference, data):
+        self._updates.append((reference.path, dict(data)))
+
+    def commit(self):
+        for path, data in self._updates:
+            self._client.docs[path].update(data)
+
+
+class _QuizFirestore:
+    def __init__(self):
+        self.docs = {}
+
+    def collection(self, name):
+        return _QuizQuery(self, (name,))
+
+    def batch(self):
+        return _QuizBatch(self)
+
+
+class _SqliteQuizHarness:
+    backend = "sqlite"
+
+    def __init__(self):
+        from dynamic_prompt.repo.sqlite_repo import connection as conn_mod
+
+        self.quiz = init_repo("sqlite").quiz
+        self._connect = conn_mod._connect_db
+        with self._connect() as db:
+            db.execute("DELETE FROM quiz_questions")
+            db.execute("DELETE FROM quiz_sessions")
+
+    def seed(self, title, questions, lang="en", owner="", slug=None):
+        return self.quiz.create_session(lang, title, questions, slug=slug, owner=owner)
+
+    def time(self, day):
+        return f"2026-01-0{day} 00:00:00"
+
+    def set_session(self, sid, **fields):
+        with self._connect() as db:
+            for name, value in fields.items():
+                db.execute(f"UPDATE quiz_sessions SET {name} = ? WHERE id = ?", (value, sid))
+
+    def set_question(self, sid, index, **fields):
+        with self._connect() as db:
+            for name, value in fields.items():
+                db.execute(
+                    f"UPDATE quiz_questions SET {name} = ? "
+                    "WHERE session_id = ? AND question_index = ?",
+                    (value, sid, index),
+                )
+
+    def session(self, sid):
+        with self._connect() as db:
+            return dict(db.execute("SELECT * FROM quiz_sessions WHERE id = ?", (sid,)).fetchone())
+
+    def answers(self, sid):
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT user_answer, is_correct, user_answer_text FROM quiz_questions "
+                "WHERE session_id = ? ORDER BY question_index",
+                (sid,),
+            ).fetchall()
+        return [(r["user_answer"], r["is_correct"], r["user_answer_text"]) for r in rows]
+
+
+class _FirestoreQuizHarness:
+    backend = "firestore"
+
+    def __init__(self):
+        from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
+        from dynamic_prompt.repo.firestore_repo.support import _QUESTIONS, _SESSIONS
+
+        self._sessions = _SESSIONS
+        self._questions = _QUESTIONS
+        self.client = _QuizFirestore()
+        self.quiz = FirestoreQuizRepo(self.client)
+        self._last_id = 0
+
+    def seed(self, title, questions, lang="en", owner="", slug=None):
+        self._last_id += 1
+        sid = self._last_id
+        path = (self._sessions, str(sid))
+        self.client.docs[path] = {
+            "id": sid,
+            "lang": lang,
+            "title": title,
+            "slug": slug or f"slug-{sid}",
+            "owner": owner,
+            "created_at": None,
+            "submitted_at": None,
+            "scored_at": None,
+        }
+        # 逆順に入れて、question_index で並べ直されることを確かめる。
+        for i, q in reversed(list(enumerate(questions))):
+            self.client.docs[(*path, self._questions, str(i))] = {
+                "question_index": i,
+                "question_text": q["question"],
+                "question_type": q.get("question_type", "mc"),
+                "choices": list(q.get("choices", [])),
+                "correct_index": q.get("correct_index", 0),
+                "model_answer": q.get("model_answer"),
+                "user_answer": None,
+                "is_correct": None,
+                "user_answer_text": None,
+            }
+        return sid
+
+    def time(self, day):
+        from datetime import datetime, timedelta, timezone
+
+        return datetime(2026, 1, day, 9, tzinfo=timezone(timedelta(hours=9)))
+
+    def set_session(self, sid, **fields):
+        self.client.docs[(self._sessions, str(sid))].update(fields)
+
+    def set_question(self, sid, index, **fields):
+        self.client.docs[(self._sessions, str(sid), self._questions, str(index))].update(fields)
+
+    def session(self, sid):
+        return dict(self.client.docs[(self._sessions, str(sid))])
+
+    def answers(self, sid):
+        prefix = (self._sessions, str(sid), self._questions)
+        rows = sorted(
+            (d for p, d in self.client.docs.items() if p[:-1] == prefix),
+            key=lambda d: d["question_index"],
+        )
+        return [(d["user_answer"], d["is_correct"], d["user_answer_text"]) for d in rows]
+
+
+@pytest.fixture(params=[_SqliteQuizHarness, _FirestoreQuizHarness], ids=["sqlite", "fake_fs"])
+def quiz_h(request):
+    return request.param()
+
+
+def _mc(text, correct=0):
+    return {"question": text, "choices": ["A", "B"], "correct_index": correct}
+
+
+def _free(text, model="model"):
+    return {"question": text, "question_type": "free", "model_answer": model}
+
+
+class TestQuizExact:
+    def test_submit_full_result_and_stored_values(self, quiz_h):
+        sid = quiz_h.seed("T", [_mc("Q1", 1), _free("Q2"), _mc("Q3", 0)])
+        result = quiz_h.quiz.submit_answers(sid, ["1", 42, 1.9, "extra"])
+        # repr でキー順と bool / int の区別まで固定する。
+        assert repr(result) == repr(
+            {
+                "session_id": sid,
+                "correct_count": 1,
+                "total_count": 3,
+                "mc_total": 2,
+                "has_free": True,
+                "details": [
+                    {
+                        "question_index": 0,
+                        "question_text": "Q1",
+                        "question_type": "mc",
+                        "choices": ["A", "B"],
+                        "correct_index": 1,
+                        "user_answer": 1,
+                        "is_correct": True,
+                    },
+                    {
+                        "question_index": 1,
+                        "question_text": "Q2",
+                        "question_type": "free",
+                        "user_answer_text": "42",
+                        "model_answer": "model",
+                        "is_correct": None,
+                    },
+                    {
+                        "question_index": 2,
+                        "question_text": "Q3",
+                        "question_type": "mc",
+                        "choices": ["A", "B"],
+                        "correct_index": 0,
+                        "user_answer": 1,
+                        "is_correct": False,
+                    },
+                ],
+            }
+        )
+        true, false = (1, 0) if quiz_h.backend == "sqlite" else (True, False)
+        assert repr(quiz_h.answers(sid)) == repr(
+            [(1, true, None), (None, None, "42"), (1, false, None)]
+        )
+        submitted_at = quiz_h.session(sid)["submitted_at"]
+        if quiz_h.backend == "sqlite":
+            assert isinstance(submitted_at, str)
+        else:
+            from google.cloud import firestore
+
+            assert submitted_at is firestore.SERVER_TIMESTAMP
+
+    def test_submit_short_answers_leaves_rest(self, quiz_h):
+        sid = quiz_h.seed("T", [_mc("Q1"), _free("Q2")])
+        result = quiz_h.quiz.submit_answers(sid, [0])
+        assert result["total_count"] == 2
+        assert result["correct_count"] == 1
+        assert result["mc_total"] == 1
+        assert result["has_free"] is False
+        assert [d["question_text"] for d in result["details"]] == ["Q1"]
+        assert quiz_h.answers(sid)[1] == (None, None, None)
+
+    @pytest.mark.parametrize("qtype", ["", "essay"])
+    def test_unknown_question_type_is_mc(self, quiz_h, qtype):
+        sid = quiz_h.seed("T", [_mc("Q1")], slug="s-type")
+        quiz_h.set_question(sid, 0, question_type=qtype)
+        question = {
+            "question": "Q1",
+            "question_type": "mc",
+            "choices": ["A", "B"],
+            "correct_index": 0,
+        }
+        assert quiz_h.quiz.get_pending()["questions"] == [question]
+        assert quiz_h.quiz.get_by_slug("s-type")["questions"] == [question]
+        result = quiz_h.quiz.submit_answers(sid, [0])
+        assert result["details"][0]["question_type"] == "mc"
+        assert result["mc_total"] == 1
+        assert quiz_h.quiz.get_recent_results("en")[0]["questions"][0]["question_type"] == "mc"
+        assert quiz_h.quiz.get_unscored("en") == []
+
+    @pytest.mark.parametrize("bad,error", [("x", ValueError), (None, TypeError)])
+    def test_bad_mc_answer_commits_nothing(self, quiz_h, bad, error):
+        sid = quiz_h.seed("T", [_free("Q1"), _mc("Q2"), _mc("Q3")])
+        with pytest.raises(error):
+            quiz_h.quiz.submit_answers(sid, ["text", 0, bad])
+        assert quiz_h.answers(sid) == [(None, None, None)] * 3
+        assert quiz_h.session(sid)["submitted_at"] is None
+
+    def test_submit_by_other_owner_or_missing_writes_nothing(self, quiz_h):
+        sid = quiz_h.seed("T", [_mc("Q1")], owner="a@example.com")
+        for session_id, owner in ((sid, ""), (sid, "b@example.com"), (999, "a@example.com")):
+            assert repr(quiz_h.quiz.submit_answers(session_id, [0], owner=owner)) == repr(
+                {
+                    "session_id": session_id,
+                    "correct_count": 0,
+                    "total_count": 0,
+                    "mc_total": 0,
+                    "has_free": False,
+                    "details": [],
+                }
+            )
+        assert quiz_h.answers(sid) == [(None, None, None)]
+        assert quiz_h.session(sid)["submitted_at"] is None
+        result = quiz_h.quiz.submit_answers(sid, [0], owner=" A@Example.com ")
+        assert result["correct_count"] == 1
+
+    def test_pending_and_slug_payload(self, quiz_h):
+        old = quiz_h.seed("Old", [_mc("Q0")], slug="s-old")
+        new = quiz_h.seed("New", [_mc("Q1", 1), _free("Q2")], slug="s-new", owner="a@example.com")
+        quiz_h.set_session(old, owner="a@example.com", created_at=quiz_h.time(1))
+        quiz_h.set_session(new, created_at=quiz_h.time(2))
+        expected = {
+            "session_id": new,
+            "lang": "en",
+            "title": "New",
+            "slug": "s-new",
+            "questions": [
+                {
+                    "question": "Q1",
+                    "question_type": "mc",
+                    "choices": ["A", "B"],
+                    "correct_index": 1,
+                },
+                {"question": "Q2", "question_type": "free"},
+            ],
+        }
+        assert repr(quiz_h.quiz.get_pending(" A@Example.com ")) == repr(expected)
+        assert repr(quiz_h.quiz.get_by_slug("s-new", " A@Example.com ")) == repr(expected)
+        assert quiz_h.quiz.get_by_slug("s-new") is None
+        assert quiz_h.quiz.get_by_slug("", "a@example.com") is None
+        assert quiz_h.quiz.get_by_slug("missing", "a@example.com") is None
+        assert quiz_h.quiz.get_pending("b@example.com") is None
+        quiz_h.set_session(new, slug=None)
+        assert quiz_h.quiz.get_pending("a@example.com")["slug"] == ""
+
+    def test_pending_treats_missing_created_at_as_oldest(self):
+        h = _FirestoreQuizHarness()
+        dated = h.seed("Dated", [_mc("Q")])
+        h.set_session(dated, created_at=h.time(1))
+        h.seed("Undated", [_mc("Q")])
+        assert h.quiz.get_pending()["session_id"] == dated
+
+    def test_recent_results_exact(self, quiz_h):
+        sid = quiz_h.seed("T", [_mc("Q1", 1), _mc("Q2"), _free("Q3"), _free("Q4", None)])
+        quiz_h.set_session(sid, submitted_at=quiz_h.time(2), scored_at=quiz_h.time(3))
+        quiz_h.set_question(sid, 0, user_answer=0, is_correct=False)
+        quiz_h.set_question(sid, 2, user_answer_text="mine", is_correct=True)
+        assert repr(quiz_h.quiz.get_recent_results("en")) == repr(
+            [
+                {
+                    "session_id": sid,
+                    "title": "T",
+                    "submitted_at": "2026-01-02 00:00:00",
+                    "scored_at": "2026-01-03 00:00:00",
+                    "correct_count": 1,
+                    "total_count": 4,
+                    "questions": [
+                        {
+                            "index": 0,
+                            "question_text": "Q1",
+                            "question_type": "mc",
+                            "correct_choice": "B",
+                            "user_choice": "A",
+                            "is_correct": False,
+                        },
+                        {
+                            "index": 1,
+                            "question_text": "Q2",
+                            "question_type": "mc",
+                            "correct_choice": "A",
+                            "user_choice": "(未回答)",
+                            "is_correct": False,
+                        },
+                        {
+                            "index": 2,
+                            "question_text": "Q3",
+                            "question_type": "free",
+                            "model_answer": "model",
+                            "user_answer_text": "mine",
+                            "is_correct": True,
+                        },
+                        {
+                            "index": 3,
+                            "question_text": "Q4",
+                            "question_type": "free",
+                            "model_answer": "",
+                            "user_answer_text": "",
+                            "is_correct": None,
+                        },
+                    ],
+                }
+            ]
+        )
+        quiz_h.set_question(sid, 2, is_correct=False)
+        quiz_h.set_session(sid, scored_at=None)
+        result = quiz_h.quiz.get_recent_results("en")[0]
+        assert result["scored_at"] is None
+        assert result["questions"][2]["is_correct"] is False
+
+    def test_recent_results_order_limit_and_filters(self, quiz_h):
+        sids = [quiz_h.seed(f"T{i}", [_mc("Q")]) for i in range(7)]
+        for sid, day in zip(sids, [3, 7, 1, 6, 2, 5, 4], strict=True):
+            quiz_h.set_session(sid, submitted_at=quiz_h.time(day))
+        quiz_h.seed("pending", [_mc("Q")])
+        other = quiz_h.seed("other", [_mc("Q")], owner="b@example.com")
+        french = quiz_h.seed("fr", [_mc("Q")], lang="fr")
+        for sid in (other, french):
+            quiz_h.set_session(sid, submitted_at=quiz_h.time(9))
+
+        def titles(**kwargs):
+            return [r["title"] for r in quiz_h.quiz.get_recent_results("en", **kwargs)]
+
+        assert titles() == ["T1", "T3", "T5", "T6", "T0"]
+        assert titles(limit=1) == ["T1"]
+        assert titles(limit=0) == []
+        assert titles(owner=" B@Example.com ") == ["other"]
+
+    def test_unscored_exact(self, quiz_h):
+        sid = quiz_h.seed("T", [_mc("Q1"), _free("Q2", None), _free("Q3"), _free("Q4")])
+        quiz_h.set_session(sid, submitted_at=quiz_h.time(2))
+        quiz_h.set_question(sid, 1, user_answer_text="")
+        quiz_h.set_question(sid, 2, user_answer_text="x", is_correct=False)
+        expected = [
+            {
+                "question_index": 1,
+                "question_text": "Q2",
+                "model_answer": "",
+                "user_answer_text": "",
+                "is_correct": None,
+            },
+            {
+                "question_index": 2,
+                "question_text": "Q3",
+                "model_answer": "model",
+                "user_answer_text": "x",
+                "is_correct": False,
+            },
+        ]
+        # 未回答の free は SQLite では含まれ、Firestore では除かれる。
+        if quiz_h.backend == "sqlite":
+            expected.append(
+                {
+                    "question_index": 3,
+                    "question_text": "Q4",
+                    "model_answer": "model",
+                    "user_answer_text": "",
+                    "is_correct": None,
+                }
+            )
+        assert repr(quiz_h.quiz.get_unscored("en")) == repr(
+            [
+                {
+                    "session_id": sid,
+                    "title": "T",
+                    "submitted_at": "2026-01-02 00:00:00",
+                    "questions": expected,
+                }
+            ]
+        )
+
+    def test_unscored_order_limit_and_filters(self, quiz_h):
+        def make(title, day, answered=True, **kwargs):
+            sid = quiz_h.seed(title, [_free("Q")], **kwargs)
+            quiz_h.set_session(sid, submitted_at=quiz_h.time(day) if day else None)
+            if answered:
+                quiz_h.set_question(sid, 0, user_answer_text="a")
+            return sid
+
+        for day in (2, 7, 3, 6, 4, 5):
+            make(f"T{day}", day)
+        make("unanswered", 9, answered=False)
+        make("pending", None)
+        scored = make("scored", 9)
+        quiz_h.set_session(scored, scored_at=quiz_h.time(9))
+        make("other", 9, owner="b@example.com")
+        make("fr", 9, lang="fr")
+
+        def titles(**kwargs):
+            return [r["title"] for r in quiz_h.quiz.get_unscored("en", **kwargs)]
+
+        assert titles() == ["T7", "T6", "T5", "T4", "T3"]
+        assert titles(limit=1) == ["T7"]
+        assert titles(limit=6) == ["T7", "T6", "T5", "T4", "T3", "T2"]
+        assert titles(owner=" B@Example.com ") == ["other"]
