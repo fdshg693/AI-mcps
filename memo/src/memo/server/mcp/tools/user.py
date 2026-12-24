@@ -157,7 +157,7 @@ def delete_user(name: str) -> str:
     try:
         delete_user_service(name)
     except CannotDeleteLastAdmin as e:
-        return f"Error: cannot delete the last admin user '{e.name}'."
+        return f"Error: {e}."
     except UserNotFound:
         return f"User '{name}' not found."
     return f"Deleted user '{name}'."

@@ -6,23 +6,23 @@ from dataclasses import asdict
 from dynamic_prompt.config import config_store
 from dynamic_prompt.language import resolve_language
 from dynamic_prompt.mcp import mcp
-from dynamic_prompt.models import Language
+from dynamic_prompt.models import (
+    AVAILABLE_LEARNING_LANGUAGES_VAR,
+    LANGUAGE_TEMPLATE_FIELDS,
+    Language,
+)
 from dynamic_prompt.session import caller_email
 
 
 def _resolve_user_config_vars() -> dict[str, str]:
     return {
         **asdict(config_store.user_config),
-        "available_learning_languages": config_store.format_language_codes(),
+        AVAILABLE_LEARNING_LANGUAGES_VAR: config_store.format_language_codes(),
     }
 
 
 def _resolve_language_vars(lang: Language) -> dict[str, str]:
-    return {
-        "label": lang.label,
-        "user_level": lang.user_level,
-        "teaching_guide": lang.teaching_guide,
-    }
+    return {name: getattr(lang, name) for name in LANGUAGE_TEMPLATE_FIELDS}
 
 
 _VAR_RESOLVERS: dict[str, callable] = {

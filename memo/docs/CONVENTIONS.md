@@ -19,7 +19,7 @@ Keep the one-way layer direction described in [FOLDER_STRUCTURE.md](./FOLDER_STR
 
 ## Environment variables
 
-Read configuration env-first with a `mcps/memo/.env` fallback (`python-dotenv`'s `load_dotenv`), and **let already-set environment variables win** (do not override the process env from `.env`). Mirror the existing helpers (`infra/embedding.py`, `server/mcp/admin_tools.py`): a small named accessor function that parses the value, with a sensible default, rather than scattering `os.environ.get(...)` across call sites. Document every new variable in `README.md` (Japanese, human-facing) and, when relevant, in the AI-facing docs here.
+Read configuration env-first with a `mcps/memo/.env` fallback (call `load_env()` from `infra/env.py`; don't build the `.env` path or call `load_dotenv` elsewhere), and **let already-set environment variables win** (do not override the process env from `.env`). Mirror the existing helpers (`infra/embedding.py`, `server/mcp/admin_tools.py`): a small named accessor function that parses the value, with a sensible default, rather than scattering `os.environ.get(...)` across call sites. Document every new variable in `README.md` (Japanese, human-facing) and, when relevant, in the AI-facing docs here.
 
 ## Documentation split
 

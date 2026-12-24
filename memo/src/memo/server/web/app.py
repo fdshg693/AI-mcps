@@ -161,9 +161,7 @@ async def api_create_user_memo(request: Request) -> JSONResponse:
     except TitleRequired:
         return JSONResponse({"error": "title is required"}, status_code=400)
     except UnknownCategory as e:
-        return JSONResponse(
-            {"error": f"category '{e.category}' is not registered"}, status_code=400
-        )
+        return JSONResponse({"error": str(e)}, status_code=400)
     return JSONResponse(memo, status_code=201)
 
 
@@ -195,9 +193,7 @@ async def api_update_user_memo(request: Request) -> JSONResponse:
     except TitleRequired:
         return JSONResponse({"error": "title is required"}, status_code=400)
     except UnknownCategory as e:
-        return JSONResponse(
-            {"error": f"category '{e.category}' is not registered"}, status_code=400
-        )
+        return JSONResponse({"error": str(e)}, status_code=400)
     if memo is None:
         return JSONResponse({"error": f"memo id={memo_id} not found"}, status_code=404)
     return JSONResponse(memo)
@@ -243,7 +239,7 @@ async def api_create_user_category(request: Request) -> JSONResponse:
     except CategoryNameRequired:
         return JSONResponse({"error": "name is required"}, status_code=400)
     except CategoryAlreadyExists as e:
-        return JSONResponse({"error": f"category '{e.name}' already exists"}, status_code=409)
+        return JSONResponse({"error": str(e)}, status_code=409)
     return JSONResponse(created, status_code=201)
 
 
@@ -268,7 +264,7 @@ async def api_rename_user_category(request: Request) -> JSONResponse:
     except CategoryNotFound as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     except CategoryAlreadyExists as e:
-        return JSONResponse({"error": f"category '{e.name}' already exists"}, status_code=409)
+        return JSONResponse({"error": str(e)}, status_code=409)
     return JSONResponse(renamed)
 
 
@@ -306,7 +302,7 @@ async def api_create_user(request: Request) -> JSONResponse:
     except NameRequired:
         return JSONResponse({"error": "name is required"}, status_code=400)
     except UserAlreadyExists as e:
-        return JSONResponse({"error": f"user '{e.name}' already exists"}, status_code=409)
+        return JSONResponse({"error": str(e)}, status_code=409)
     return JSONResponse(created, status_code=201)
 
 
@@ -330,10 +326,7 @@ async def api_update_user(request: Request) -> JSONResponse:
             bool(is_admin) if is_admin is not None else None,
         )
     except CannotDemoteLastAdmin as e:
-        return JSONResponse(
-            {"error": f"cannot remove admin from the last admin user '{e.name}'"},
-            status_code=409,
-        )
+        return JSONResponse({"error": str(e)}, status_code=409)
     except UserNotFound:
         return JSONResponse({"error": f"user '{name}' not found"}, status_code=404)
     return JSONResponse(updated)
@@ -345,10 +338,7 @@ async def api_delete_user(request: Request) -> JSONResponse:
     try:
         delete_user(name)
     except CannotDeleteLastAdmin as e:
-        return JSONResponse(
-            {"error": f"cannot delete the last admin user '{e.name}'"},
-            status_code=403,
-        )
+        return JSONResponse({"error": str(e)}, status_code=403)
     except UserNotFound:
         return JSONResponse({"error": f"user '{name}' not found"}, status_code=404)
     return JSONResponse({"deleted": name})

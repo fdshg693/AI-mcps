@@ -71,6 +71,11 @@ class CannotDemoteLastAdmin(UserError):
         super().__init__(f"cannot remove admin from the last admin user '{name}'")
 
 
+def _is_last_admin(user: dict) -> bool:
+    """``user`` が最後の1人の管理者か (降格・削除の拒否条件)。"""
+    return user["is_admin"] and count_admins_db() <= 1
+
+
 def list_users() -> list[dict]:
     """登録済みユーザーを名前順に返す。"""
     return list_users_db()
@@ -119,7 +124,7 @@ def update_user(
     name = name.strip()
     if is_admin is False:
         current = get_user_db(name)
-        if current and current["is_admin"] and count_admins_db() <= 1:
+        if current and _is_last_admin(current):
             raise CannotDemoteLastAdmin(name)
     updated = update_user_db(
         name,
@@ -144,6 +149,6 @@ def delete_user(name: str) -> None:
     target = get_user_db(name)
     if target is None:
         raise UserNotFound(name)
-    if target["is_admin"] and count_admins_db() <= 1:
+    if _is_last_admin(target):
         raise CannotDeleteLastAdmin(name)
     delete_user_db(name)

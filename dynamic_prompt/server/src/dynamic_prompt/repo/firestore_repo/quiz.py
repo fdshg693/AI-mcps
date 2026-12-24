@@ -11,6 +11,22 @@ from dynamic_prompt.repo.base import (
     stored_owner_matches,
 )
 from dynamic_prompt.repo.firestore_repo.support import _QUESTIONS, _SESSIONS, _next_id, _to_iso
+from dynamic_prompt.repo.quiz_views import (
+    grade_answer,
+    quiz_payload,
+    recent_result,
+    stored_question,
+    submit_result,
+    unscored_result,
+)
+
+
+def _question_from_doc(data: dict) -> dict:
+    question = dict(data)
+    # free の文書の choices は使わないので変換しない。
+    if question.get("question_type") != "free":
+        question["choices"] = list(question["choices"])
+    return question
 
 
 class FirestoreQuizRepo:
@@ -59,38 +75,18 @@ class FirestoreQuizRepo:
             },
         )
         for i, q in enumerate(questions):
-            qtype = q.get("question_type", "mc")
+            stored = stored_question(i, q)
             qref = session_ref.collection(_QUESTIONS).document(str(i))
-            if qtype == "free":
-                batch.set(
-                    qref,
-                    {
-                        "question_index": i,
-                        "question_text": q["question"],
-                        "question_type": "free",
-                        "model_answer": q.get("model_answer", ""),
-                        "choices": [],
-                        "correct_index": 0,
-                        "user_answer": None,
-                        "is_correct": None,
-                        "user_answer_text": None,
-                    },
-                )
-            else:
-                batch.set(
-                    qref,
-                    {
-                        "question_index": i,
-                        "question_text": q["question"],
-                        "question_type": "mc",
-                        "choices": list(q["choices"]),
-                        "correct_index": q["correct_index"],
-                        "user_answer": None,
-                        "is_correct": None,
-                        "model_answer": None,
-                        "user_answer_text": None,
-                    },
-                )
+            batch.set(
+                qref,
+                {
+                    **stored,
+                    "choices": list(stored["choices"]),
+                    "user_answer": None,
+                    "is_correct": None,
+                    "user_answer_text": None,
+                },
+            )
         batch.commit()
         return session_id
 
@@ -117,82 +113,28 @@ class FirestoreQuizRepo:
             session_ref.collection(_QUESTIONS).order_by("question_index").stream()
         )
 
-        correct_count = 0
-        mc_total = 0
-        has_free = False
         details = []
         batch = self._client.batch()
         for snap, user_ans in zip(question_snaps, answers, strict=False):
-            q = snap.to_dict()
-            if q.get("question_type") == "free":
-                has_free = True
-                batch.update(snap.reference, {"user_answer_text": str(user_ans)})
-                details.append(
-                    {
-                        "question_index": q["question_index"],
-                        "question_text": q["question_text"],
-                        "question_type": "free",
-                        "user_answer_text": str(user_ans),
-                        "model_answer": q.get("model_answer") or "",
-                        "is_correct": None,
-                    }
-                )
+            detail = grade_answer(_question_from_doc(snap.to_dict()), user_ans)
+            if detail["question_type"] == "free":
+                batch.update(snap.reference, {"user_answer_text": detail["user_answer_text"]})
             else:
-                mc_total += 1
-                user_ans_int = int(user_ans)
-                is_correct = 1 if user_ans_int == q["correct_index"] else 0
-                correct_count += is_correct
                 batch.update(
                     snap.reference,
-                    {"user_answer": user_ans_int, "is_correct": bool(is_correct)},
+                    {"user_answer": detail["user_answer"], "is_correct": detail["is_correct"]},
                 )
-                details.append(
-                    {
-                        "question_index": q["question_index"],
-                        "question_text": q["question_text"],
-                        "question_type": "mc",
-                        "choices": list(q["choices"]),
-                        "correct_index": q["correct_index"],
-                        "user_answer": user_ans_int,
-                        "is_correct": bool(is_correct),
-                    }
-                )
+            details.append(detail)
 
         batch.update(session_ref, {"submitted_at": firestore.SERVER_TIMESTAMP})
         batch.commit()
 
-        return {
-            "session_id": session_id,
-            "correct_count": correct_count,
-            "total_count": len(question_snaps),
-            "mc_total": mc_total,
-            "has_free": has_free,
-            "details": details,
-        }
+        return submit_result(session_id, len(question_snaps), details)
 
     def _session_payload(self, session: dict) -> dict:
-        sid = session["id"]
-        result_questions = []
-        for q in self._questions(sid):
-            qtype = q.get("question_type") or "mc"
-            if qtype == "free":
-                result_questions.append({"question": q["question_text"], "question_type": "free"})
-            else:
-                result_questions.append(
-                    {
-                        "question": q["question_text"],
-                        "question_type": "mc",
-                        "choices": list(q["choices"]),
-                        "correct_index": q["correct_index"],
-                    }
-                )
-        return {
-            "session_id": sid,
-            "lang": session["lang"],
-            "title": session["title"],
-            "slug": session.get("slug") or "",
-            "questions": result_questions,
-        }
+        return quiz_payload(
+            session, [_question_from_doc(q) for q in self._questions(session["id"])]
+        )
 
     def get_pending(self, owner: str = "") -> dict | None:
         """未回答の最新クイズを返す。なければ None。所有者は Python で絞る。"""
@@ -284,48 +226,15 @@ class FirestoreQuizRepo:
 
         results = []
         for s in sessions:
-            questions = self._questions(s["id"])
-            correct_count = sum(1 for q in questions if q.get("is_correct"))
-            q_details = []
-            for q in questions:
-                qtype = q.get("question_type") or "mc"
-                is_correct = q.get("is_correct")
-                if qtype == "free":
-                    q_details.append(
-                        {
-                            "index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "question_type": "free",
-                            "model_answer": q.get("model_answer") or "",
-                            "user_answer_text": q.get("user_answer_text") or "",
-                            "is_correct": bool(is_correct) if is_correct is not None else None,
-                        }
-                    )
-                else:
-                    choices = list(q["choices"])
-                    user_answer = q.get("user_answer")
-                    q_details.append(
-                        {
-                            "index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "question_type": "mc",
-                            "correct_choice": choices[q["correct_index"]],
-                            "user_choice": (
-                                choices[user_answer] if user_answer is not None else "(未回答)"
-                            ),
-                            "is_correct": bool(is_correct),
-                        }
-                    )
+            questions = [_question_from_doc(q) for q in self._questions(s["id"])]
             results.append(
-                {
-                    "session_id": s["id"],
-                    "title": s["title"],
-                    "submitted_at": _to_iso(s.get("submitted_at")),
-                    "scored_at": _to_iso(s.get("scored_at")),
-                    "correct_count": correct_count,
-                    "total_count": len(questions),
-                    "questions": q_details,
-                }
+                recent_result(
+                    s["id"],
+                    s["title"],
+                    _to_iso(s.get("submitted_at")),
+                    _to_iso(s.get("scored_at")),
+                    questions,
+                )
             )
         return results
 
@@ -355,23 +264,7 @@ class FirestoreQuizRepo:
             if not free_questions:
                 continue
             results.append(
-                {
-                    "session_id": s["id"],
-                    "title": s["title"],
-                    "submitted_at": _to_iso(s.get("submitted_at")),
-                    "questions": [
-                        {
-                            "question_index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "model_answer": q.get("model_answer") or "",
-                            "user_answer_text": q.get("user_answer_text") or "",
-                            "is_correct": bool(q["is_correct"])
-                            if q.get("is_correct") is not None
-                            else None,
-                        }
-                        for q in free_questions
-                    ],
-                }
+                unscored_result(s["id"], s["title"], _to_iso(s.get("submitted_at")), free_questions)
             )
             if len(results) >= limit:
                 break
