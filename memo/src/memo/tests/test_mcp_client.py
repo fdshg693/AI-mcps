@@ -20,12 +20,13 @@ from fastmcp.exceptions import ToolError
 from memo.infra.database import ADMIN_USER
 from memo.infra.embedding import EmbeddingError
 from memo.repository.category import create_category_db
-from memo.repository.memo import create_memo_db
+from memo.repository.memo import create_memo_db, get_memo_db
 from memo.repository.user import create_user_db, get_user_db
 from memo.server.mcp import auth as auth_module
 from memo.server.mcp import logging_middleware as logging_module
 from memo.server.mcp.app import mcp  # init_db() はモジュール読み込み時に実行される
 from memo.server.mcp.auth import set_stdio_user
+from memo.server.mcp.authz import ADMIN_ONLY_ERROR
 from memo.server.mcp.logging_middleware import AuditLogMiddleware
 from memo.service import memo as service
 
@@ -588,6 +589,144 @@ def test_audit_log_stdio_does_not_touch_http_request(monkeypatch, caplog):
             "raw_user=None resolved_user=alice session=None",
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"title": "   "}, "Error: title is required."),
+        (
+            {"title": "t", "category": " work "},
+            "Error: category 'WORK' is not registered. Create it first.",
+        ),
+    ],
+)
+def test_create_memo_error_messages(args, expected):
+    set_stdio_user(ADMIN_USER)
+    try:
+        result = asyncio.run(_call("create_memo", args))
+    finally:
+        set_stdio_user(None)
+    assert result == expected
+
+
+def test_update_memo_changes_only_given_fields():
+    create_user_db("alice")
+    _cat("alice", "work")
+    _cat("alice", "private")
+    memo_id = _memo("alice", "旧タイトル", "旧概要", "work")["id"]
+
+    def _fields() -> tuple[str, str, str]:
+        memo = get_memo_db(_uid("alice"), memo_id)
+        return memo["title"], memo["summary"], memo["category"]
+
+    def _update(**args) -> str:
+        return asyncio.run(_call("update_memo", {"memo_id": memo_id, **args}))
+
+    ok = f"Updated memo id={memo_id}."
+    set_stdio_user("alice")
+    try:
+        assert _update(title="  新タイトル  ") == ok
+        assert _fields() == ("新タイトル", "旧概要", "WORK")
+        assert _update(summary="  新概要  ") == ok
+        assert _fields() == ("新タイトル", "新概要", "WORK")
+        assert _update(category="private") == ok
+        assert _fields() == ("新タイトル", "新概要", "PRIVATE")
+        assert _update(category="") == ok
+        assert _fields() == ("新タイトル", "新概要", "OTHERS")
+    finally:
+        set_stdio_user(None)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"title": "   "}, "Error: title is required."),
+        ({"category": " home "}, "Error: category 'HOME' is not registered. Create it first."),
+    ],
+)
+def test_update_memo_error_messages_leave_memo_unchanged(args, expected):
+    memo_id = _memo(ADMIN_USER, "元タイトル", "元概要")["id"]
+    before = get_memo_db(_uid(ADMIN_USER), memo_id)
+    set_stdio_user(ADMIN_USER)
+    try:
+        result = asyncio.run(_call("update_memo", {"memo_id": memo_id, **args}))
+    finally:
+        set_stdio_user(None)
+    assert result == expected
+    assert get_memo_db(_uid(ADMIN_USER), memo_id) == before
+
+
+def test_update_memo_does_not_touch_other_users_memo():
+    create_user_db("alice")
+    memo_id = _memo("alice", "alice のメモ", "")["id"]
+    set_stdio_user(ADMIN_USER)
+    try:
+        result = asyncio.run(_call("update_memo", {"memo_id": memo_id, "title": "改"}))
+    finally:
+        set_stdio_user(None)
+    assert result == f"Memo id={memo_id} not found."
+    assert get_memo_db(_uid("alice"), memo_id)["title"] == "alice のメモ"
+
+
+def test_update_memo_rejects_unidentified_caller():
+    memo_id = _memo(ADMIN_USER, "元タイトル", "")["id"]
+    set_stdio_user(None)
+    result = asyncio.run(_call("update_memo", {"memo_id": memo_id, "title": "改"}))
+    assert result.startswith("Error: user is not identified")
+    assert get_memo_db(_uid(ADMIN_USER), memo_id)["title"] == "元タイトル"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "remains"),
+    [
+        ("  bob  ", "Deleted user 'bob'.", False),
+        ("  ghost  ", "User 'ghost' not found.", True),
+        (
+            f"  {ADMIN_USER}  ",
+            f"Error: cannot delete the last admin user '{ADMIN_USER}'.",
+            True,
+        ),
+    ],
+)
+def test_delete_user_messages(name, expected, remains):
+    create_user_db("bob")
+    set_stdio_user(ADMIN_USER)
+    try:
+        result = asyncio.run(_switch_then_call(ADMIN_USER, "delete_user", {"name": name}))
+    finally:
+        set_stdio_user(None)
+    assert result == expected
+    assert (get_user_db("bob") is not None) is remains
+    assert get_user_db(ADMIN_USER)["is_admin"]
+
+
+@pytest.mark.parametrize(
+    ("caller", "expected_prefix"),
+    [
+        ("alice", ADMIN_ONLY_ERROR),
+        (None, "Error: user is not identified"),
+    ],
+)
+def test_delete_user_checks_caller_even_if_tool_is_visible(caller, expected_prefix):
+    # admin ツールを有効化した同一接続で呼び出し元だけ差し替え、ツール内の確認を通す。
+    create_user_db("alice")
+    create_user_db("bob")
+
+    async def _run() -> str:
+        async with Client(mcp) as client:
+            await client.call_tool("switch_user", {"target": ADMIN_USER})
+            set_stdio_user(caller)
+            result = await client.call_tool("delete_user", {"name": "bob"})
+            return result.data
+
+    set_stdio_user(ADMIN_USER)
+    try:
+        result = asyncio.run(_run())
+    finally:
+        set_stdio_user(None)
+    assert result.startswith(expected_prefix)
+    assert get_user_db("bob") is not None
 
 
 async def _main():
