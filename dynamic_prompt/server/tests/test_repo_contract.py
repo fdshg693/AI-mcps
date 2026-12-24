@@ -1333,3 +1333,236 @@ class TestQuizExact:
         assert titles(limit=1) == ["T7"]
         assert titles(limit=6) == ["T7", "T6", "T5", "T4", "T3", "T2"]
         assert titles(owner=" B@Example.com ") == ["other"]
+
+
+# ---------------------------------------------------------------------------
+# Quiz creation stored values (SQLite and an in-memory Firestore stand-in)
+# ---------------------------------------------------------------------------
+
+
+class _CreateDocument(_QuizDocument):
+    def get(self, transaction=None):
+        return super().get()
+
+
+class _CreateCollection(_QuizQuery):
+    def document(self, doc_id):
+        return _CreateDocument(self._client, (*self._path, doc_id))
+
+
+class _CreateTransaction:
+    def set(self, reference, data):
+        reference._client.docs[reference.path] = dict(data)
+
+
+class _CreateBatch:
+    def __init__(self, client):
+        self._client = client
+        self._sets = []
+
+    def set(self, reference, data):
+        self._sets.append((reference.path, dict(data)))
+
+    def commit(self):
+        for path, data in self._sets:
+            self._client.docs[path] = data
+
+
+class _CreateFirestore(_QuizFirestore):
+    def collection(self, name):
+        return _CreateCollection(self, (name,))
+
+    def transaction(self):
+        return _CreateTransaction()
+
+    def batch(self):
+        return _CreateBatch(self)
+
+
+@pytest.fixture
+def fake_create_fs(monkeypatch):
+    from google.cloud import firestore
+
+    from dynamic_prompt.repo.firestore_repo.quiz import FirestoreQuizRepo
+
+    # 代役のトランザクションは、デコレータ無しでそのまま呼ぶ。
+    monkeypatch.setattr(firestore, "transactional", lambda func: func)
+    client = _CreateFirestore()
+    return FirestoreQuizRepo(client), client
+
+
+# question_type が "free" と一致しないものはすべて mc。
+_NOT_FREE = [{}, *({"question_type": v} for v in (None, "", "essay", "FREE", "mc"))]
+
+
+def _creation_questions():
+    free = [
+        {"question": "F0", "question_type": "free", "model_answer": "模範"},
+        {"question": "F1", "question_type": "free"},
+        {
+            "question": "F2",
+            "question_type": "free",
+            "model_answer": None,
+            "choices": ["ignored"],
+            "correct_index": 3,
+        },
+    ]
+    mc = [
+        {
+            "question": f"M{i}",
+            "choices": ("あ", "B"),
+            "correct_index": 1,
+            "model_answer": "ignored",
+            **extra,
+        }
+        for i, extra in enumerate(_NOT_FREE)
+    ]
+    return free + mc
+
+
+_BAD_QUESTIONS = [
+    ({}, "question"),
+    ({"question_type": "free"}, "question"),
+    ({"question": "Q"}, "choices"),
+    ({"question": "Q", "correct_index": 0}, "choices"),
+    ({"question": "Q", "choices": ["A"]}, "correct_index"),
+]
+
+
+class TestFirestoreCreateSession:
+    def test_stored_documents(self, fake_create_fs):
+        from google.cloud import firestore
+
+        quiz, client = fake_create_fs
+        questions = _creation_questions()
+        sid = quiz.create_session("ja", "題", questions, slug="s-1", owner=" A@Example.com ")
+        assert repr(sid) == "1"
+        assert client.docs.pop(("counters", "quiz_sessions")) == {"value": 1}
+        session = client.docs.pop(("quiz_sessions", "1"))
+        assert session.pop("created_at") is firestore.SERVER_TIMESTAMP
+        assert session == {
+            "id": 1,
+            "lang": "ja",
+            "title": "題",
+            "slug": "s-1",
+            "owner": "a@example.com",
+            "submitted_at": None,
+            "scored_at": None,
+        }
+        unanswered = {"user_answer": None, "is_correct": None, "user_answer_text": None}
+        expected = {}
+        for i, model_answer in enumerate(["模範", "", None]):
+            expected[("quiz_sessions", "1", "questions", str(i))] = {
+                "question_index": i,
+                "question_text": f"F{i}",
+                "question_type": "free",
+                "model_answer": model_answer,
+                "choices": [],
+                "correct_index": 0,
+                **unanswered,
+            }
+        for n in range(len(_NOT_FREE)):
+            i = 3 + n
+            expected[("quiz_sessions", "1", "questions", str(i))] = {
+                "question_index": i,
+                "question_text": f"M{n}",
+                "question_type": "mc",
+                "model_answer": None,
+                "choices": ["あ", "B"],
+                "correct_index": 1,
+                **unanswered,
+            }
+        assert client.docs == expected
+
+    def test_choices_are_copied(self, fake_create_fs):
+        quiz, client = fake_create_fs
+        choices = ["A", "B"]
+        quiz.create_session("en", "T", [{"question": "Q", "choices": choices, "correct_index": 0}])
+        choices.append("C")
+        assert client.docs[("quiz_sessions", "1", "questions", "0")]["choices"] == ["A", "B"]
+
+    def test_defaults_and_sequential_ids(self, fake_create_fs):
+        quiz, client = fake_create_fs
+        assert quiz.create_session("en", "T", []) == 1
+        assert quiz.create_session("en", "T", [], slug="") == 2
+        first = client.docs[("quiz_sessions", "1")]
+        second = client.docs[("quiz_sessions", "2")]
+        assert first["owner"] == ""
+        assert isinstance(first["slug"], str) and first["slug"]
+        assert isinstance(second["slug"], str) and second["slug"]
+        assert first["slug"] != second["slug"]
+
+    @pytest.mark.parametrize("bad,missing", _BAD_QUESTIONS)
+    def test_missing_key_consumes_id_and_writes_nothing(self, fake_create_fs, bad, missing):
+        quiz, client = fake_create_fs
+        with pytest.raises(KeyError) as error:
+            quiz.create_session("en", "T", [_mc("ok"), bad])
+        assert error.value.args == (missing,)
+        assert client.docs == {("counters", "quiz_sessions"): {"value": 1}}
+
+
+def _sqlite_quiz_rows(table):
+    from dynamic_prompt.repo.sqlite_repo import connection as conn_mod
+
+    order = "session_id, question_index" if table == "quiz_questions" else "id"
+    with conn_mod._connect_db() as db:
+        return [dict(r) for r in db.execute(f"SELECT * FROM {table} ORDER BY {order}")]
+
+
+class TestSqliteCreateSession:
+    def test_stored_rows(self):
+        quiz = _SqliteQuizHarness().quiz
+        sid = quiz.create_session(
+            "ja", "題", _creation_questions(), slug="s-1", owner=" A@Example.com "
+        )
+        assert isinstance(sid, int)
+        (session,) = _sqlite_quiz_rows("quiz_sessions")
+        assert (
+            session["id"],
+            session["lang"],
+            session["title"],
+            session["slug"],
+            session["owner"],
+        ) == (sid, "ja", "題", "s-1", "a@example.com")
+        columns = (
+            "session_id",
+            "question_index",
+            "question_text",
+            "question_type",
+            "model_answer",
+            "choices",
+            "correct_index",
+            "user_answer",
+            "is_correct",
+            "user_answer_text",
+        )
+        rows = [tuple(r[c] for c in columns) for r in _sqlite_quiz_rows("quiz_questions")]
+        unanswered = (None, None, None)
+        free = [
+            (sid, i, f"F{i}", "free", model_answer, "[]", 0, *unanswered)
+            for i, model_answer in enumerate(["模範", "", None])
+        ]
+        mc = [
+            (sid, 3 + n, f"M{n}", "mc", None, '["あ", "B"]', 1, *unanswered)
+            for n in range(len(_NOT_FREE))
+        ]
+        assert rows == free + mc
+
+    def test_omitted_slug_and_owner(self):
+        quiz = _SqliteQuizHarness().quiz
+        first = quiz.create_session("en", "T", [])
+        second = quiz.create_session("en", "T", [], slug="")
+        assert second > first
+        rows = _sqlite_quiz_rows("quiz_sessions")
+        assert [r["owner"] for r in rows] == ["", ""]
+        assert rows[0]["slug"] and rows[1]["slug"]
+        assert rows[0]["slug"] != rows[1]["slug"]
+
+    @pytest.mark.parametrize("bad,missing", _BAD_QUESTIONS)
+    def test_missing_key_rolls_back(self, bad, missing):
+        quiz = _SqliteQuizHarness().quiz
+        with pytest.raises(KeyError) as error:
+            quiz.create_session("en", "T", [_mc("ok"), bad])
+        assert error.value.args == (missing,)
+        assert _sqlite_quiz_rows("quiz_sessions") == []
+        assert _sqlite_quiz_rows("quiz_questions") == []
