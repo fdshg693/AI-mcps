@@ -56,7 +56,7 @@ def create_memo(title: str, summary: str = "", category: str = "") -> str:
     except TitleRequired:
         return "Error: title is required."
     except UnknownCategory as e:
-        return f"Error: category '{e.category}' is not registered. Create it first."
+        return f"Error: {e}. Create it first."
     return f"Created memo id={memo['id']} (category={memo['category']})."
 
 
@@ -209,7 +209,7 @@ def update_memo(
     except TitleRequired:
         return "Error: title is required."
     except UnknownCategory as e:
-        return f"Error: category '{e.category}' is not registered. Create it first."
+        return f"Error: {e}. Create it first."
     if memo is None:
         return f"Memo id={memo_id} not found."
     return f"Updated memo id={memo_id}."
