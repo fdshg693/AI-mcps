@@ -27,7 +27,7 @@ import logging
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from memo.server.mcp.auth import current_user, transport_is_http
+from memo.server.mcp.auth import current_user, query_identity, transport_is_http
 
 logger = logging.getLogger(__name__)  # "memo.logging_middleware"
 
@@ -35,16 +35,14 @@ logger = logging.getLogger(__name__)  # "memo.logging_middleware"
 def _http_fields() -> tuple[str | None, str | None, str | None]:
     """HTTP モードなら ``(client_id, raw_user, session_id)`` を返す。
 
-    ``client_id`` / ``raw_user`` はクエリパラメータ (機能B の鍵と同一ソース)、
+    ``client_id`` / ``raw_user`` はクエリパラメータ (認証と同じ auth.query_identity() で読む)、
     ``session_id`` は ``Mcp-Session-Id`` の生ヘッダ (観測対象)。
     stdio モードでは取得しようがないので ``(None, None, None)``。
     """
     if not transport_is_http():
         return None, None, None
     request = get_http_request()
-    qp = request.query_params
-    client_id = (qp.get("client_id") or "").strip() or None
-    raw_user = (qp.get("user") or "").strip() or None
+    client_id, raw_user = query_identity(request)
     session_id = request.headers.get("mcp-session-id")
     return client_id, raw_user, session_id
 

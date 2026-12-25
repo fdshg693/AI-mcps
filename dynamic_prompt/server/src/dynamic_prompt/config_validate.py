@@ -14,7 +14,13 @@ from string import Formatter
 import yaml
 
 from dynamic_prompt.config_source import ConfigSource
-from dynamic_prompt.models import AppConfig, Language, UserConfig
+from dynamic_prompt.models import (
+    AVAILABLE_LEARNING_LANGUAGES_VAR,
+    LANGUAGE_TEMPLATE_FIELDS,
+    AppConfig,
+    Language,
+    UserConfig,
+)
 
 ROOT_FILES = ("user_config.yaml", "app_config.yaml", "instructions.yaml")
 UNDELETABLE = frozenset((*ROOT_FILES, "languages/_default.yaml"))
@@ -25,8 +31,8 @@ _USER_CONFIG_KEYS = frozenset(f.name for f in fields(UserConfig))
 _APP_CONFIG_KEYS = frozenset(f.name for f in fields(AppConfig))
 _LANGUAGE_KEYS = frozenset(f.name for f in fields(Language))
 _LANGUAGE_REQUIRED = _LANGUAGE_KEYS - {"aliases"}
-_LANGUAGE_VARS = _LANGUAGE_KEYS - {"code", "aliases"}
-_USER_CONFIG_VARS = _USER_CONFIG_KEYS | {"available_learning_languages"}
+_LANGUAGE_VARS = frozenset(LANGUAGE_TEMPLATE_FIELDS)
+_USER_CONFIG_VARS = _USER_CONFIG_KEYS | {AVAILABLE_LEARNING_LANGUAGES_VAR}
 
 _LANGUAGE_FILE = re.compile(r"^languages/([A-Za-z0-9_][A-Za-z0-9._-]*)\.yaml$")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -207,12 +213,7 @@ def _validate_user_config(text: str) -> list[str]:
     )
     if "native_language" in data:
         errors.extend(_expect_str("user_config.yaml", "native_language", data["native_language"]))
-    if "memory_test_period_hours" in data:
-        errors.extend(
-            _expect_int(
-                "user_config.yaml", "memory_test_period_hours", data["memory_test_period_hours"]
-            )
-        )
+    errors.extend(_int_errors("user_config.yaml", data, _USER_CONFIG_KEYS))
     return errors
 
 
@@ -229,9 +230,7 @@ def _validate_app_config(text: str) -> list[str]:
             unknown_label="未知のキーです",
         )
     )
-    for key in ("vocab_get_limit", "quiz_server_port", "quiz_server_port_pool_size"):
-        if key in data:
-            errors.extend(_expect_int("app_config.yaml", key, data[key]))
+    errors.extend(_int_errors("app_config.yaml", data, _APP_CONFIG_KEYS))
     return errors
 
 
@@ -406,6 +405,14 @@ def _expect_str_list(path: str, key: str, value: object) -> list[str]:
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return []
     return [f"{path}: {key} は文字列の配列です"]
+
+
+def _int_errors(path: str, data: dict, known: frozenset[str]) -> list[str]:
+    errors: list[str] = []
+    for key in _INT_FIELDS:
+        if key in known and key in data:
+            errors.extend(_expect_int(path, key, data[key]))
+    return errors
 
 
 def _expect_int(path: str, key: str, value: object) -> list[str]:

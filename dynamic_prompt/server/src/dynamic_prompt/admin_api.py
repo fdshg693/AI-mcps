@@ -6,18 +6,19 @@ import hmac
 import json
 import logging
 import os
-from urllib.parse import quote
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from dynamic_prompt.quiz_gate import (
-    TEMP_KEY_PARAM,
     access_mode,
+    find_quiz_by_slug,
     format_ts,
     issue_temp_key,
     public_credential,
+    public_service_url,
+    quiz_url,
     revoke_password,
     set_password,
     utcnow,
@@ -194,16 +195,14 @@ async def quiz_gate_issue_link(request: Request) -> JSONResponse:
     if not isinstance(slug, str) or not slug.strip():
         return JSONResponse({"error": "slug_required"}, status_code=400)
     slug = slug.strip()
-    quiz_repo = get_repo().quiz
-    owner = quiz_repo.slug_owner(slug)
-    quiz = quiz_repo.get_by_slug(slug, owner) if owner is not None else None
-    if not quiz:
+    found = find_quiz_by_slug(slug)
+    if found is None:
         return JSONResponse({"error": "not_found"}, status_code=404)
+    owner, quiz = found
     if access_mode(owner) != "gated":
         return JSONResponse({"error": "gate_inactive"}, status_code=409)
     raw_key, expires_at = issue_temp_key(slug, int(quiz["session_id"]))
-    service = os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
-    url = f"{service}/q/{slug}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
+    url = quiz_url(public_service_url(), slug, raw_key)
     return JSONResponse({"url": url, "expires_at": expires_at, "slug": slug, "owner": owner})
 
 

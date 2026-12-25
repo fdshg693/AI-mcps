@@ -23,16 +23,12 @@ FastMCP が用意した2段構えの可視性 API を使う:
 
 import logging
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
+from memo.infra.env import load_env
 
 logger = logging.getLogger(__name__)
 
-#: パッケージルート (mcps/memo) の .env。embedding.py と同じ方針でここ固定で読み込む。
-#: __file__ = mcps/memo/src/memo/server/mcp/admin_tools.py → parents[4] = mcps/memo
-_ENV_PATH = Path(__file__).resolve().parents[4] / ".env"
-load_dotenv(_ENV_PATH)  # 既に設定済みの環境変数が優先される (.env は上書きしない)
+load_env()  # 既に設定済みの環境変数が優先される (.env は上書きしない)
 
 #: admin 専用ツール (ユーザー管理ツール) に付与するタグ。可視性 API はこのタグで束ねる。
 ADMIN_TOOL_TAG = "admin"

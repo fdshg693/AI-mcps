@@ -2,7 +2,8 @@
 
 書き込みの時刻は ``SERVER_TIMESTAMP``。読み出しは ``_to_iso`` で UTC の
 ``YYYY-MM-DD HH:MM:SS`` にする。整数 ID は ``counters/{name}`` を
-トランザクションで +1 する。複合インデックスが要るクエリは足さない。
+トランザクションで +1 する。移行は ``_set_counter`` で現在値を置く。
+複合インデックスが要るクエリは足さない。
 非同期版 ``AsyncClient`` は使わない。
 """
 
@@ -62,3 +63,11 @@ def _next_id(client: firestore.Client, name: str) -> int:
         return new_value
 
     return _incr(transaction)
+
+
+def _set_counter(client: firestore.Client, name: str, value: int) -> None:
+    """``counters/{name}`` の現在値を ``value`` に置き換える。
+
+    次の ``_next_id`` は ``value + 1`` を返す。移行で元の ID を保ったあとに使う。
+    """
+    client.collection(_COUNTERS).document(name).set({"value": value})

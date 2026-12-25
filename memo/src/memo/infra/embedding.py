@@ -5,19 +5,15 @@ service 層 (ランキング) から ``embed_text`` を呼び出す。テスト�
 ``memo.service.embed_text`` を monkeypatch するため、このモジュールは
 ネットワーク・API キー無しでも import できる (キーは呼び出し時に遅延取得)。
 
-import 時に ``mcps/memo/.env`` を読み込むので、``OPENAI_API_KEY`` などは
-そこに書いておける。既に設定済みの環境変数が優先される (.env は上書きしない)。
+import 時に ``memo.infra.env.load_env()`` で ``mcps/memo/.env`` を読み込むので、
+``OPENAI_API_KEY`` などはそこに書いておける。既に設定済みの環境変数が優先される (.env は上書きしない)。
 """
 
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
+from memo.infra.env import load_env
 
-#: パッケージルート (mcps/memo) の .env。簡単のためここ固定で読み込む。
-#: __file__ = mcps/memo/src/memo/infra/embedding.py → parents[3] = mcps/memo
-_ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
-load_dotenv(_ENV_PATH)
+load_env()
 
 #: 埋め込みモデル。多言語対応で日本語の概要にも使える。環境変数で上書き可。
 MODEL = os.environ.get("MEMO_EMBEDDING_MODEL", "text-embedding-3-small")

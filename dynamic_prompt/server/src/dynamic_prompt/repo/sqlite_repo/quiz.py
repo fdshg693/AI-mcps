@@ -10,6 +10,14 @@ from dynamic_prompt.repo.base import (
     normalize_owner,
     stored_owner_matches,
 )
+from dynamic_prompt.repo.quiz_views import (
+    grade_answer,
+    quiz_payload,
+    recent_result,
+    stored_question,
+    submit_result,
+    unscored_result,
+)
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
 
 
@@ -31,30 +39,31 @@ def save_quiz_session(
         )
         session_id = cursor.lastrowid
         for i, q in enumerate(questions):
-            qtype = q.get("question_type", "mc")
-            if qtype == "free":
-                db.execute(
-                    """INSERT INTO quiz_questions
-                       (session_id, question_index, question_text, question_type,
-                        model_answer, choices, correct_index)
-                       VALUES (?, ?, ?, 'free', ?, '[]', 0)""",
-                    (session_id, i, q["question"], q.get("model_answer", "")),
-                )
-            else:
-                db.execute(
-                    """INSERT INTO quiz_questions
-                       (session_id, question_index, question_text, choices, correct_index,
-                        question_type)
-                       VALUES (?, ?, ?, ?, ?, 'mc')""",
-                    (
-                        session_id,
-                        i,
-                        q["question"],
-                        json.dumps(q["choices"], ensure_ascii=False),
-                        q["correct_index"],
-                    ),
-                )
+            stored = stored_question(i, q)
+            db.execute(
+                """INSERT INTO quiz_questions
+                   (session_id, question_index, question_text, question_type,
+                    choices, correct_index, model_answer)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    session_id,
+                    stored["question_index"],
+                    stored["question_text"],
+                    stored["question_type"],
+                    json.dumps(stored["choices"], ensure_ascii=False),
+                    stored["correct_index"],
+                    stored["model_answer"],
+                ),
+            )
     return session_id
+
+
+def _question_from_row(row) -> dict:
+    question = dict(row)
+    # free の行の choices は使わないので復元しない。
+    if question["question_type"] != "free":
+        question["choices"] = json.loads(question["choices"])
+    return question
 
 
 def submit_quiz_answers(session_id: int, answers: list, owner: str = "") -> dict:
@@ -78,101 +87,37 @@ def submit_quiz_answers(session_id: int, answers: list, owner: str = "") -> dict
             (session_id,),
         ).fetchall()
 
-        correct_count = 0
-        mc_total = 0
-        has_free = False
         details = []
         for row, user_ans in zip(rows, answers, strict=False):
-            if row["question_type"] == "free":
-                has_free = True
+            detail = grade_answer(_question_from_row(row), user_ans)
+            if detail["question_type"] == "free":
                 db.execute(
                     "UPDATE quiz_questions SET user_answer_text = ? WHERE id = ?",
-                    (str(user_ans), row["id"]),
-                )
-                details.append(
-                    {
-                        "question_index": row["question_index"],
-                        "question_text": row["question_text"],
-                        "question_type": "free",
-                        "user_answer_text": str(user_ans),
-                        "model_answer": row["model_answer"] or "",
-                        "is_correct": None,
-                    }
+                    (detail["user_answer_text"], row["id"]),
                 )
             else:
-                mc_total += 1
-                user_ans_int = int(user_ans)
-                is_correct = 1 if user_ans_int == row["correct_index"] else 0
-                correct_count += is_correct
                 db.execute(
                     "UPDATE quiz_questions SET user_answer = ?, is_correct = ? WHERE id = ?",
-                    (user_ans_int, is_correct, row["id"]),
+                    (detail["user_answer"], int(detail["is_correct"]), row["id"]),
                 )
-                details.append(
-                    {
-                        "question_index": row["question_index"],
-                        "question_text": row["question_text"],
-                        "question_type": "mc",
-                        "choices": json.loads(row["choices"]),
-                        "correct_index": row["correct_index"],
-                        "user_answer": user_ans_int,
-                        "is_correct": bool(is_correct),
-                    }
-                )
+            details.append(detail)
 
         db.execute(
             "UPDATE quiz_sessions SET submitted_at = datetime('now') WHERE id = ?",
             (session_id,),
         )
 
-    return {
-        "session_id": session_id,
-        "correct_count": correct_count,
-        "total_count": len(rows),
-        "mc_total": mc_total,
-        "has_free": has_free,
-        "details": details,
-    }
+    return submit_result(session_id, len(rows), details)
 
 
-def _questions_payload(db, session_id: int) -> list[dict]:
-    """セッションの問題を、採点用の値を含めた形で返す。"""
+def _session_payload(db, row) -> dict:
     questions = db.execute(
         "SELECT question_index, question_text, choices, correct_index, "
         "question_type, model_answer "
         "FROM quiz_questions WHERE session_id = ? ORDER BY question_index",
-        (session_id,),
+        (row["id"],),
     ).fetchall()
-    result_questions = []
-    for q in questions:
-        qtype = q["question_type"] or "mc"
-        if qtype == "free":
-            result_questions.append(
-                {
-                    "question": q["question_text"],
-                    "question_type": "free",
-                }
-            )
-        else:
-            result_questions.append(
-                {
-                    "question": q["question_text"],
-                    "question_type": "mc",
-                    "choices": json.loads(q["choices"]),
-                    "correct_index": q["correct_index"],
-                }
-            )
-    return result_questions
-
-
-def _session_payload(row, questions: list[dict]) -> dict:
-    return {
-        "session_id": row["id"],
-        "lang": row["lang"],
-        "title": row["title"],
-        "slug": row["slug"] or "",
-        "questions": questions,
-    }
+    return quiz_payload(dict(row), [_question_from_row(q) for q in questions])
 
 
 def get_pending_quiz(owner: str = "") -> dict | None:
@@ -186,8 +131,7 @@ def get_pending_quiz(owner: str = "") -> dict | None:
         ).fetchone()
         if not row:
             return None
-        questions = _questions_payload(db, row["id"])
-    return _session_payload(row, questions)
+        return _session_payload(db, row)
 
 
 def get_session_slug(session_id: int, owner: str = "") -> str | None:
@@ -225,8 +169,7 @@ def get_quiz_by_slug(slug: str, owner: str = "") -> dict | None:
         ).fetchone()
         if not row or not stored_owner_matches(row["owner"], owner):
             return None
-        questions = _questions_payload(db, row["id"])
-    return _session_payload(row, questions)
+        return _session_payload(db, row)
 
 
 def get_quiz_results_db(lang: str, limit: int = 5, owner: str = "") -> list[dict]:
@@ -247,47 +190,14 @@ def get_quiz_results_db(lang: str, limit: int = 5, owner: str = "") -> list[dict
                 "FROM quiz_questions WHERE session_id = ? ORDER BY question_index",
                 (s["id"],),
             ).fetchall()
-            correct_count = sum(1 for q in questions if q["is_correct"])
-            q_details = []
-            for q in questions:
-                qtype = q["question_type"] or "mc"
-                is_correct = q["is_correct"]
-                if qtype == "free":
-                    q_details.append(
-                        {
-                            "index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "question_type": "free",
-                            "model_answer": q["model_answer"] or "",
-                            "user_answer_text": q["user_answer_text"] or "",
-                            "is_correct": bool(is_correct) if is_correct is not None else None,
-                        }
-                    )
-                else:
-                    choices = json.loads(q["choices"])
-                    user_answer = q["user_answer"]
-                    q_details.append(
-                        {
-                            "index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "question_type": "mc",
-                            "correct_choice": choices[q["correct_index"]],
-                            "user_choice": (
-                                choices[user_answer] if user_answer is not None else "(未回答)"
-                            ),
-                            "is_correct": bool(is_correct),
-                        }
-                    )
             results.append(
-                {
-                    "session_id": s["id"],
-                    "title": s["title"],
-                    "submitted_at": s["submitted_at"],
-                    "scored_at": s["scored_at"],
-                    "correct_count": correct_count,
-                    "total_count": len(questions),
-                    "questions": q_details,
-                }
+                recent_result(
+                    s["id"],
+                    s["title"],
+                    s["submitted_at"],
+                    s["scored_at"],
+                    [_question_from_row(q) for q in questions],
+                )
             )
     return results
 
@@ -318,23 +228,9 @@ def get_unscored_sessions_db(lang: str, limit: int = 5, owner: str = "") -> list
                 (s["id"],),
             ).fetchall()
             results.append(
-                {
-                    "session_id": s["id"],
-                    "title": s["title"],
-                    "submitted_at": s["submitted_at"],
-                    "questions": [
-                        {
-                            "question_index": q["question_index"],
-                            "question_text": q["question_text"],
-                            "model_answer": q["model_answer"] or "",
-                            "user_answer_text": q["user_answer_text"] or "",
-                            "is_correct": (
-                                bool(q["is_correct"]) if q["is_correct"] is not None else None
-                            ),
-                        }
-                        for q in questions
-                    ],
-                }
+                unscored_result(
+                    s["id"], s["title"], s["submitted_at"], [dict(q) for q in questions]
+                )
             )
     return results
 

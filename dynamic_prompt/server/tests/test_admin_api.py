@@ -410,6 +410,101 @@ class TestQuizGateAdmin:
         assert slug_has_live_key("slug-gated", utcnow()) is False
 
 
+class TestQuizGateIssueLink:
+    def test_rejects_missing_or_unusable_slug(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        bodies = [b"not json", b"[]", b"{}", b'{"slug": null}', b'{"slug": 5}']
+        bodies += [b'{"slug": ""}', b'{"slug": "   "}']
+
+        async def _run() -> list[httpx.Response]:
+            async with _client(_app()) as client:
+                return [
+                    await client.post("/admin/api/quiz-gate/links", headers=_auth(), content=body)
+                    for body in bodies
+                ]
+
+        responses = asyncio.run(_run())
+        assert [(r.status_code, r.json()) for r in responses] == [
+            (400, {"error": "slug_required"})
+        ] * len(bodies)
+
+    def test_logs_actor_for_denied_and_accepted_requests(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ):
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        email = {"X-User-Email": "ops@example.com"}
+
+        async def _run() -> tuple[int, int]:
+            async with _client(_app()) as client:
+                denied = await client.post("/admin/api/quiz-gate/links", headers=email, json={})
+                accepted = await client.post(
+                    "/admin/api/quiz-gate/links", headers={**_auth(), **email}, json={}
+                )
+                return denied.status_code, accepted.status_code
+
+        with caplog.at_level(logging.WARNING, logger="dynamic_prompt.admin_api"):
+            statuses = asyncio.run(_run())
+        assert statuses == (401, 400)
+        assert [r.getMessage() for r in caplog.records if r.name == "dynamic_prompt.admin_api"] == [
+            "admin quiz-gate link denied (X-User-Email=ops@example.com)",
+            "admin quiz-gate link (X-User-Email=ops@example.com)",
+        ]
+
+    @pytest.mark.parametrize(
+        ("service_url", "base"),
+        [
+            (None, "http://localhost:8080"),
+            ("", ""),
+            ("https://quiz.example.com//", "https://quiz.example.com"),
+        ],
+    )
+    def test_url_follows_service_url_and_strips_slug(
+        self, monkeypatch: pytest.MonkeyPatch, service_url: str | None, base: str
+    ):
+        from dynamic_prompt.quiz_gate import hash_temp_key, set_password
+        from dynamic_prompt.repo import get_repo
+
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        monkeypatch.setenv("TRANSPORT", "http")
+        monkeypatch.setenv("DATA_BACKEND", "firestore")
+        monkeypatch.setenv("QUIZ_COOKIE_SECRET", "cookie-secret")
+        if service_url is None:
+            monkeypatch.delenv("SERVICE_URL", raising=False)
+        else:
+            monkeypatch.setenv("SERVICE_URL", service_url)
+        repo = get_repo()
+        repo.quiz.create_session(
+            "en",
+            "Linked",
+            [{"question": "Q", "choices": ["A"], "correct_index": 0}],
+            slug="slug-link",
+            owner="a@example.com",
+        )
+        set_password("s3cret-password", owner="a@example.com")
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.post(
+                    "/admin/api/quiz-gate/links",
+                    headers=_auth(),
+                    json={"slug": "  slug-link  "},
+                )
+
+        response = asyncio.run(_run())
+        assert response.status_code == 200
+        payload = response.json()
+        prefix = f"{base}/q/slug-link?k="
+        assert payload["url"].startswith(prefix)
+        [stored] = repo.gate.keys_for_slug("slug-link")
+        assert stored.key_hash == hash_temp_key(payload["url"][len(prefix) :])
+        assert payload == {
+            "url": payload["url"],
+            "expires_at": stored.expires_at,
+            "slug": "slug-link",
+            "owner": "a@example.com",
+        }
+
+
 def _nested_keys(value):
     if isinstance(value, dict):
         yield from value

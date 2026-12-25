@@ -21,6 +21,7 @@ from dynamic_prompt.quiz_gate import (
     cookie_owner,
     cookie_secret,
     deployment_can_gate,
+    find_quiz_by_slug,
     is_locked,
     matching_live_key,
     record_password_failure,
@@ -82,21 +83,9 @@ def _is_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
-def _slug_quiz(slug: str) -> tuple[str, dict] | None:
-    """スラッグのセッションと、その所有者。slug は全表で一意なので所有者を問わず引く。"""
-    quiz_repo = get_repo().quiz
-    owner = quiz_repo.slug_owner(slug)
-    if owner is None:
-        return None
-    quiz = quiz_repo.get_by_slug(slug, owner)
-    if not quiz:
-        return None
-    return owner, quiz
-
-
 def _allowed_slug_quiz(request: Request, slug: str) -> tuple[str, dict] | None:
     """ゲート中は、slug の所有者のクッキー（今の世代）と、その slug の生きている一時キーが要る。"""
-    found = _slug_quiz(slug)
+    found = find_quiz_by_slug(slug)
     if found is None or not deployment_can_gate():
         return found
     owner, _quiz = found
@@ -120,7 +109,7 @@ async def quiz_page(request: Request) -> HTMLResponse:
     slug = request.path_params["slug"]
     if not deployment_can_gate():
         return HTMLResponse(_render_page("open"))
-    found = _slug_quiz(slug)
+    found = find_quiz_by_slug(slug)
     if found is None:
         return HTMLResponse("Not found", status_code=404)
     owner, _quiz = found
@@ -201,7 +190,7 @@ async def unlock_quiz(request: Request) -> HTMLResponse | JSONResponse | Redirec
         return JSONResponse({}, status_code=404)
     password = body.get("password") if isinstance(body.get("password"), str) else ""
     raw_key = body.get("k") if isinstance(body.get("k"), str) else ""
-    found = _slug_quiz(slug)
+    found = find_quiz_by_slug(slug)
     if found is None:
         return JSONResponse({}, status_code=404)
     owner, _quiz = found

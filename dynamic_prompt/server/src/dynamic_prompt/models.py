@@ -1,6 +1,6 @@
 """データモデル定義。"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 
 @dataclass(frozen=True)
@@ -12,10 +12,20 @@ class Language:
     teaching_guide: str = ""
 
 
+# 指示テンプレートの language グループで使える変数（Language のフィールド名）
+LANGUAGE_TEMPLATE_FIELDS: tuple[str, ...] = tuple(
+    f.name for f in fields(Language) if f.name not in {"code", "aliases"}
+)
+
+
 @dataclass(frozen=True)
 class UserConfig:
     native_language: str
     memory_test_period_hours: int = 24
+
+
+# user_config グループで、UserConfig のフィールドに加えて使える派生変数の名前
+AVAILABLE_LEARNING_LANGUAGES_VAR = "available_learning_languages"
 
 
 @dataclass(frozen=True)

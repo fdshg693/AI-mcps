@@ -1,4 +1,4 @@
-"""クイズ入口の照合、クッキー、期限、失敗回数。
+"""クイズ入口の照合、クッキー、期限、失敗回数と、slug からのクイズ取得。
 
 ゲートの条件は ``TRANSPORT=http`` かつ ``DATA_BACKEND=firestore``。その内側では、
 資格情報・クッキー・失敗回数・世代はクイズの所有者ごと。パスワードの無い所有者は
@@ -238,6 +238,18 @@ def slug_has_live_key(slug: str, now: datetime) -> bool:
     return any(temp_key_is_live(key, now) for key in get_repo().gate.keys_for_slug(slug))
 
 
+def find_quiz_by_slug(slug: str) -> tuple[str, dict] | None:
+    """スラッグのセッションと、その所有者。slug は全表で一意なので所有者を問わず引く。"""
+    quiz_repo = get_repo().quiz
+    owner = quiz_repo.slug_owner(slug)
+    if owner is None:
+        return None
+    quiz = quiz_repo.get_by_slug(slug, owner)
+    if not quiz:
+        return None
+    return owner, quiz
+
+
 def seal_cookie(owner: str, generation: int, expires_at: datetime, secret: str) -> str:
     """所有者・世代・期限に署名する。所有者はドットを含まないよう base64url にする。"""
     owner_part = _b64(owner.encode("utf-8"))
@@ -296,13 +308,25 @@ def cookie_owner(token: str | None, now: datetime) -> str | None:
     return cred.owner
 
 
+def public_service_url() -> str:
+    """クイズリンクに使う公開 URL。``SERVICE_URL``（未設定なら localhost:8080）から末尾の ``/`` を除く。"""
+    return os.environ.get("SERVICE_URL", "http://localhost:8080").rstrip("/")
+
+
+def quiz_url(base_url: str, slug: str, raw_key: str | None = None) -> str:
+    """スラッグのクイズページの URL。``raw_key`` があれば一時キーをクエリに付ける。"""
+    url = f"{base_url.rstrip('/')}/q/{slug}"
+    if raw_key is None:
+        return url
+    return f"{url}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
+
+
 def gated_quiz_url(base_url: str, slug: str, session_id: int, *, owner: str = "") -> str:
     """所有者がゲート中のときだけクエリに生の一時キーを載せる。それ以外はスラッグ URL のまま。"""
-    url = f"{base_url.rstrip('/')}/q/{slug}"
     if access_mode(owner) != "gated":
-        return url
+        return quiz_url(base_url, slug)
     raw_key, _expires = issue_temp_key(slug, session_id)
-    return f"{url}?{TEMP_KEY_PARAM}={quote(raw_key, safe='')}"
+    return quiz_url(base_url, slug, raw_key)
 
 
 def _b64(raw: bytes) -> str:
