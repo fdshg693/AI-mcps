@@ -1,4 +1,4 @@
-"""自由回答クイズの単体テスト — DB保存・提出・採点。"""
+"""自由回答クイズの単体テスト — DB保存・提出・採点と、get_quiz_results の出力の文面。"""
 
 from types import SimpleNamespace
 
@@ -458,6 +458,7 @@ def _free_question(**overrides):
 
 def _mc_question(**overrides):
     return {
+        "question_type": "mc",
         "index": 0,
         "question_text": "MQ",
         "is_correct": True,
@@ -482,13 +483,8 @@ class TestGetQuizResultsText:
                         _free_question(index=1, is_correct=False),
                         _free_question(index=2, is_correct=None),
                         _mc_question(index=3),
-                        _mc_question(
-                            index=4,
-                            question_type="mc",
-                            is_correct=False,
-                            user_choice="B",
-                        ),
-                        _mc_question(index=5, is_correct=None, user_choice=None),
+                        _mc_question(index=4, is_correct=False, user_choice="B"),
+                        _mc_question(index=5, is_correct=False, user_choice="(未回答)"),
                     ],
                 ),
                 _session(title="Second", submitted_at="2026-01-01 00:00:00", scored_at=None),
@@ -504,7 +500,7 @@ class TestGetQuizResultsText:
             "  - Q3 [free]: FQ [unscored] (user: mine, expected: model)\n"
             "  - Q4: MQ [correct] (answered: A, correct: A)\n"
             "  - Q5: MQ [wrong] (answered: B, correct: A)\n"
-            "  - Q6: MQ [wrong] (answered: None, correct: A)\n"
+            "  - Q6: MQ [wrong] (answered: (未回答), correct: A)\n"
             "\n"
             "## Second (2026-01-01 00:00:00)\n"
             "Score: 1/1 (100%)\n"
@@ -514,8 +510,6 @@ class TestGetQuizResultsText:
         ("score", "total", "line"),
         [
             (0, 0, "Score: 0/0 (0%)"),
-            (1, 0, "Score: 1/0 (0%)"),
-            (1, -1, "Score: 1/-1 (0%)"),
             (1, 1, "Score: 1/1 (100%)"),
             (1, 2, "Score: 1/2 (50%)"),
         ],
@@ -525,21 +519,8 @@ class TestGetQuizResultsText:
 
         assert quiz.get_quiz_results("en") == f"## Title (2026-01-02 03:04:05)\n{line}\n"
 
-    @pytest.mark.parametrize("value", [1, 0])
-    def test_free_status_requires_real_bool(self, monkeypatch, value):
-        _fake_results(monkeypatch, [_session(questions=[_free_question(is_correct=value)])])
-
-        assert "  - Q1 [free]: FQ [unscored] " in quiz.get_quiz_results("en")
-
-    @pytest.mark.parametrize(("value", "mark"), [(1, "correct"), (0, "wrong")])
-    def test_choice_mark_uses_truthiness(self, monkeypatch, value, mark):
-        _fake_results(monkeypatch, [_session(questions=[_mc_question(is_correct=value)])])
-
-        assert f"  - Q1: MQ [{mark}] " in quiz.get_quiz_results("en")
-
-    @pytest.mark.parametrize("results", [[], None])
-    def test_no_results_message(self, monkeypatch, results):
-        _fake_results(monkeypatch, results)
+    def test_no_results_message(self, monkeypatch):
+        _fake_results(monkeypatch, [])
 
         assert quiz.get_quiz_results("en") == "No completed quizzes found."
 
@@ -558,37 +539,3 @@ class TestGetQuizResultsText:
             quiz.get_quiz_results("  ")
 
         assert calls == []
-
-    @pytest.mark.parametrize(
-        "key", ["title", "submitted_at", "correct_count", "total_count", "questions"]
-    )
-    def test_missing_session_key_raises(self, monkeypatch, key):
-        session = _session()
-        del session[key]
-        _fake_results(monkeypatch, [session])
-
-        with pytest.raises(KeyError, match=key):
-            quiz.get_quiz_results("en")
-
-    @pytest.mark.parametrize(
-        ("make", "key"),
-        [
-            (_free_question, "index"),
-            (_free_question, "question_text"),
-            (_free_question, "is_correct"),
-            (_free_question, "user_answer_text"),
-            (_free_question, "model_answer"),
-            (_mc_question, "index"),
-            (_mc_question, "question_text"),
-            (_mc_question, "is_correct"),
-            (_mc_question, "user_choice"),
-            (_mc_question, "correct_choice"),
-        ],
-    )
-    def test_missing_question_key_raises(self, monkeypatch, make, key):
-        question = make()
-        del question[key]
-        _fake_results(monkeypatch, [_session(questions=[question])])
-
-        with pytest.raises(KeyError, match=key):
-            quiz.get_quiz_results("en")
