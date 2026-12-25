@@ -1,7 +1,12 @@
-"""自由回答クイズの単体テスト — DB保存・提出・採点。"""
+"""自由回答クイズの単体テスト — DB保存・提出・採点と、get_quiz_results の出力の文面。"""
+
+from types import SimpleNamespace
+
+import pytest
 
 from dynamic_prompt.repo import get_repo
 from dynamic_prompt.repo.sqlite_repo.connection import _connect_db
+from dynamic_prompt.tools import quiz
 
 
 # ---------------------------------------------------------------------------
@@ -407,3 +412,130 @@ class TestGetQuizResultsFree:
         assert qs[0]["is_correct"] is True
         assert qs[1]["question_type"] == "free"
         assert qs[1]["user_answer_text"] == "my answer"
+
+
+# ---------------------------------------------------------------------------
+# tools.quiz.get_quiz_results (出力の文面)
+# ---------------------------------------------------------------------------
+
+
+def _fake_results(monkeypatch, results):
+    """repo の戻り値を差し替え、呼び出し引数の記録を返す。"""
+    calls = []
+
+    def get_recent_results(lang, limit, owner):
+        calls.append((lang, limit, owner))
+        return results
+
+    repo = SimpleNamespace(quiz=SimpleNamespace(get_recent_results=get_recent_results))
+    monkeypatch.setattr(quiz, "get_repo", lambda: repo)
+    monkeypatch.setattr(quiz, "caller_email", lambda: "alice@example.com")
+    return calls
+
+
+def _session(**overrides):
+    return {
+        "title": "Title",
+        "submitted_at": "2026-01-02 03:04:05",
+        "correct_count": 1,
+        "total_count": 1,
+        "questions": [],
+        **overrides,
+    }
+
+
+def _free_question(**overrides):
+    return {
+        "question_type": "free",
+        "index": 0,
+        "question_text": "FQ",
+        "is_correct": None,
+        "user_answer_text": "mine",
+        "model_answer": "model",
+        **overrides,
+    }
+
+
+def _mc_question(**overrides):
+    return {
+        "question_type": "mc",
+        "index": 0,
+        "question_text": "MQ",
+        "is_correct": True,
+        "user_choice": "A",
+        "correct_choice": "A",
+        **overrides,
+    }
+
+
+class TestGetQuizResultsText:
+    def test_formats_sessions_and_questions_in_order(self, monkeypatch):
+        _fake_results(
+            monkeypatch,
+            [
+                _session(
+                    title="First",
+                    correct_count=2,
+                    total_count=3,
+                    scored_at="2026-01-03 00:00:00",
+                    questions=[
+                        _free_question(index=0, is_correct=True),
+                        _free_question(index=1, is_correct=False),
+                        _free_question(index=2, is_correct=None),
+                        _mc_question(index=3),
+                        _mc_question(index=4, is_correct=False, user_choice="B"),
+                        _mc_question(index=5, is_correct=False, user_choice="(未回答)"),
+                    ],
+                ),
+                _session(title="Second", submitted_at="2026-01-01 00:00:00", scored_at=None),
+            ],
+        )
+
+        assert quiz.get_quiz_results("fr") == (
+            "## First (2026-01-02 03:04:05)\n"
+            "Score: 2/3 (67%)\n"
+            "Free answers scored at: 2026-01-03 00:00:00\n"
+            "  - Q1 [free]: FQ [correct] (user: mine, expected: model)\n"
+            "  - Q2 [free]: FQ [wrong] (user: mine, expected: model)\n"
+            "  - Q3 [free]: FQ [unscored] (user: mine, expected: model)\n"
+            "  - Q4: MQ [correct] (answered: A, correct: A)\n"
+            "  - Q5: MQ [wrong] (answered: B, correct: A)\n"
+            "  - Q6: MQ [wrong] (answered: (未回答), correct: A)\n"
+            "\n"
+            "## Second (2026-01-01 00:00:00)\n"
+            "Score: 1/1 (100%)\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("score", "total", "line"),
+        [
+            (0, 0, "Score: 0/0 (0%)"),
+            (1, 1, "Score: 1/1 (100%)"),
+            (1, 2, "Score: 1/2 (50%)"),
+        ],
+    )
+    def test_percentage_boundaries(self, monkeypatch, score, total, line):
+        _fake_results(monkeypatch, [_session(correct_count=score, total_count=total)])
+
+        assert quiz.get_quiz_results("en") == f"## Title (2026-01-02 03:04:05)\n{line}\n"
+
+    def test_no_results_message(self, monkeypatch):
+        _fake_results(monkeypatch, [])
+
+        assert quiz.get_quiz_results("en") == "No completed quizzes found."
+
+    def test_passes_language_limit_and_owner_to_repo(self, monkeypatch):
+        calls = _fake_results(monkeypatch, [])
+
+        quiz.get_quiz_results(" fr ")
+        quiz.get_quiz_results("en", limit=2)
+
+        assert calls == [("fr", 5, "alice@example.com"), ("en", 2, "alice@example.com")]
+
+    def test_blank_language_raises_before_reading_repo(self, monkeypatch):
+        calls = _fake_results(monkeypatch, [])
+
+        with pytest.raises(ValueError, match="No language given"):
+            quiz.get_quiz_results("  ")
+
+        assert calls == []
