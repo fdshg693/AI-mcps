@@ -133,6 +133,27 @@ def send_quiz(language: str, title: str, questions: str) -> str:
     )
 
 
+def _result_question_line(q: dict) -> str:
+    """結果一覧の 1 問分の行。自由回答と選択式で書式が違う。"""
+    if q.get("question_type") == "free":
+        status = (
+            "correct"
+            if q["is_correct"] is True
+            else "wrong"
+            if q["is_correct"] is False
+            else "unscored"
+        )
+        return (
+            f"  - Q{q['index'] + 1} [free]: {q['question_text']} "
+            f"[{status}] (user: {q['user_answer_text']}, expected: {q['model_answer']})"
+        )
+    mark = "correct" if q["is_correct"] else "wrong"
+    return (
+        f"  - Q{q['index'] + 1}: {q['question_text']} "
+        f"[{mark}] (answered: {q['user_choice']}, correct: {q['correct_choice']})"
+    )
+
+
 @mcp.tool
 def get_quiz_results(language: str, limit: int = 5) -> str:
     """
@@ -158,25 +179,7 @@ def get_quiz_results(language: str, limit: int = 5) -> str:
         lines.append(f"Score: {score}/{total} ({pct:.0f}%)")
         if r.get("scored_at"):
             lines.append(f"Free answers scored at: {r['scored_at']}")
-        for q in r["questions"]:
-            if q.get("question_type") == "free":
-                status = (
-                    "correct"
-                    if q["is_correct"] is True
-                    else "wrong"
-                    if q["is_correct"] is False
-                    else "unscored"
-                )
-                lines.append(
-                    f"  - Q{q['index'] + 1} [free]: {q['question_text']} "
-                    f"[{status}] (user: {q['user_answer_text']}, expected: {q['model_answer']})"
-                )
-            else:
-                mark = "correct" if q["is_correct"] else "wrong"
-                lines.append(
-                    f"  - Q{q['index'] + 1}: {q['question_text']} "
-                    f"[{mark}] (answered: {q['user_choice']}, correct: {q['correct_choice']})"
-                )
+        lines.extend(_result_question_line(q) for q in r["questions"])
         lines.append("")
     return "\n".join(lines)
 
