@@ -774,6 +774,70 @@ class TestVocabAndQuizAdmin:
         assert "scrypt$" not in text
         assert _SECRET_FIELDS.isdisjoint(_nested_keys(rows))
 
+    def test_quiz_list_orders_rows_and_keys_regardless_of_repo_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        from types import SimpleNamespace
+
+        from dynamic_prompt.repo.base import admin_session_summary, admin_temp_key_view
+
+        monkeypatch.setenv("MCP_ADMIN_TOKEN", "secret")
+        sessions = [
+            admin_session_summary(
+                id=session_id,
+                lang=lang,
+                title=title,
+                slug=slug,
+                created_at=created_at,
+                owner="",
+            )
+            for session_id, lang, title, slug, created_at in [
+                (1, "en", "A", "slug-a", None),
+                (2, "en", "B", "slug-b", "2026-01-01 00:00:00"),
+                (3, "fr", "A", None, "2026-03-01 00:00:00"),
+                (4, "en", "Z", "slug-z", "2026-03-01 00:00:00"),
+                (5, "fr", "C", "slug-c", "2026-02-01 00:00:00"),
+            ]
+        ]
+        key_views = [
+            admin_temp_key_view(slug=slug, expires_at=expires_at, revoked_at=revoked_at)
+            for slug, expires_at, revoked_at in [
+                ("slug-b", None, None),
+                ("slug-b", "2026-01-01 00:00:00", None),
+                (None, "2026-09-01 00:00:00", None),
+                ("slug-b", "2026-05-01 00:00:00", "2026-04-01 00:00:00"),
+                ("slug-z", "2026-02-01 00:00:00", None),
+                ("slug-b", "2026-03-01 00:00:00", None),
+            ]
+        ]
+        repo = SimpleNamespace(
+            quiz=SimpleNamespace(list_session_summaries=lambda: sessions),
+            gate=SimpleNamespace(list_temp_key_views=lambda: key_views),
+        )
+        monkeypatch.setattr("dynamic_prompt.admin_api.get_repo", lambda: repo)
+
+        async def _run() -> httpx.Response:
+            async with _client(_app()) as client:
+                return await client.get("/admin/api/quizzes", headers=_auth())
+
+        response = asyncio.run(_run())
+        assert response.status_code == 200
+        rows = response.json()
+        assert [row["id"] for row in rows] == [4, 3, 5, 2, 1]
+        assert {row["id"]: row["keys"] for row in rows} == {
+            1: [],
+            2: [
+                {"expires_at": "2026-05-01 00:00:00", "revoked": True},
+                {"expires_at": "2026-03-01 00:00:00", "revoked": False},
+                {"expires_at": "2026-01-01 00:00:00", "revoked": False},
+                {"expires_at": None, "revoked": False},
+            ],
+            3: [],
+            4: [{"expires_at": "2026-02-01 00:00:00", "revoked": False}],
+            5: [],
+        }
+        assert list(rows[0]) == ["id", "lang", "title", "slug", "created_at", "owner", "keys"]
+
     def test_lists_keep_every_owner_when_email_header_is_set(self, monkeypatch: pytest.MonkeyPatch):
         from dynamic_prompt.repo import get_repo
 
