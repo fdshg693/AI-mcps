@@ -71,7 +71,6 @@ steps: # 上から実行順
 - `test_migrate_to_firestore.py` は書き込む内容を完全一致で比べているので、`slug` を足すと期待値も変わる。
 - Firestore の契約テストは、エミュレータが無いと飛ばされる。2026-12-26 の時点で Docker は起動していなかった。起動できなければ `gcloud beta emulators firestore start --host-port=127.0.0.1:8085` で立て、`FIRESTORE_EMULATOR_HOST=127.0.0.1:8085` と `GOOGLE_CLOUD_PROJECT=dynamic-prompt-mcp-test` を渡して `test_repo_contract.py` を直接流す（`task` は必ず Docker を呼ぶ）。それも無理なら、ほかの 3 項目を先に済ませ、採点だけを残して `paused` にし、ユーザーに頼む。Firestore 側を試さないまま `done` にしない。
 - `migrate_to_firestore.py` は、まだ使うので、消さずに直す（2026-12-26 ユーザー決定）。
-- 自動リファクタの測定（`workflow` の `auto-refactor-improvements` の Step 5）が `mcps/dynamic_prompt` を対象にする。測定中は `repo/` を変えない。
 
 ## ルール更新ポイント
 
