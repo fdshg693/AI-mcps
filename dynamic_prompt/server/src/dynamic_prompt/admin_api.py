@@ -306,18 +306,8 @@ def _quiz_admin_rows(sessions: list[dict], key_views: list[dict]) -> list[dict]:
         views.sort(key=lambda item: item["expires_at"] or "", reverse=True)
     rows = []
     for session in sessions:
-        slug = session.get("slug") or ""
-        rows.append(
-            {
-                "id": session["id"],
-                "lang": session.get("lang") or "",
-                "title": session.get("title") or "",
-                "slug": slug,
-                "created_at": session.get("created_at"),
-                "owner": session.get("owner") or "",
-                "keys": keys_by_slug.get(slug, []) if slug else [],
-            }
-        )
+        slug = session["slug"]
+        rows.append({**session, "keys": keys_by_slug.get(slug, []) if slug else []})
     rows.sort(key=lambda row: (row["lang"], row["title"]))
     rows.sort(key=lambda row: row["created_at"] or "", reverse=True)
     return rows
